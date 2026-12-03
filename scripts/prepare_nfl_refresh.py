@@ -74,7 +74,7 @@ def main():
     parser.add_argument('--week',type=int)
     args=parser.parse_args()
     if args.select:
-        import nfl_data_py as nfl
+        import nfl_schedule as nfl
         now=datetime.now(timezone.utc)
         season=args.season or now.year-(now.month<3)
         schedule=nfl.import_schedules([season])
