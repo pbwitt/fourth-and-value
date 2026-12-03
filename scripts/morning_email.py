@@ -1,7 +1,8 @@
-"""Owner email for the morning card and the afternoon picks: each pick with a suggested
-stake, the lowest price that still makes the card, a link to the book and a link that
-opens Bet Tracker's form. The afternoon email also lists each morning pick's 4:30 p.m.
-price check, and is skipped when it has no new pick and every morning pick still qualifies.
+"""Owner email for the morning card and the afternoon picks, grouped by sportsbook: each
+pick with a suggested stake, the lowest price that still makes the card, a link to the
+book and a link that opens Bet Tracker's form. The afternoon email also lists each morning
+pick's 4:30 p.m. price check, and is skipped when it has no new pick and every morning pick
+still qualifies.
 
 It reads the published docs/briefing/morning-card.json (or afternoon-card.json) only. It never places a bet,
 changes the card or calls a model. One email per edition: the Resend idempotency key is
@@ -165,7 +166,8 @@ def picks(card, config, states=None):
         out.append(dict(
             index=index, sport=row.get('sport'), game=row.get('game'), starts=clock(row['commence_time']),
             start_at=row['commence_time'], title=bet_title(row), price=american(price),
-            book=row.get('book_label') or row.get('book'), link=book_link(row, config, states),
+            book=row.get('book_label') or row.get('book'), book_key=row.get('book') or row.get('book_label'),
+            link=book_link(row, config, states),
             lowest=lowest_price(row), stake=amount, to_win=win, level=level, confidence=CONFIDENCE.get(level),
             review=review_label(row), quoted=clock(row['quoted_at']),
             checks=[c for c in checks if isinstance(c, str)][:config['open_checks_shown']],
@@ -173,6 +175,24 @@ def picks(card, config, states=None):
             track_url=config['site'] + '/briefing/?' + urlencode(dict(
                 edition=card['edition_id'], pick=index, stake=f'{amount:.2f}')) + '#daily-picks'))
     return out
+
+
+def by_book(entries):
+    """The picks grouped by sportsbook, so each book's bets can be placed in one sitting:
+    the book with the most picks first (then the earliest start, then the name), and
+    card order within a book. Pick numbers stay the card's."""
+    groups = {}
+    for e in entries:
+        groups.setdefault(e['book_key'], []).append(e)
+    out = [dict(key=key, book=items[0]['book'], entries=items, stake=sum(e['stake'] for e in items),
+                first=min(items, key=lambda e: e['start_at'])) for key, items in groups.items()]
+    return sorted(out, key=lambda g: (-len(g['entries']), g['first']['start_at'], str(g['book']).lower()))
+
+
+def book_line(group):
+    """'FanDuel · 2 picks · $8.50 total stake'"""
+    n = len(group['entries'])
+    return f"{group['book']} · {n} pick{'s' if n != 1 else ''} · {money(group['stake'])} total stake"
 
 
 def edition(card):
@@ -218,8 +238,9 @@ def preheader(entries, card=None):
         return 'No reviewed offer cleared today’s card.'
     first = min(entries, key=lambda e: e['start_at'])
     total = sum(e['stake'] for e in entries)
+    books = len(by_book(entries))
     return (f"{len(entries)} pick{'s' if len(entries) != 1 else ''} · first start {first['starts']} · "
-            f"{money(total)} total stake")
+            f"{money(total)} total stake · {books} book{'s' if books != 1 else ''}")
 
 
 def notes(card):
@@ -242,24 +263,28 @@ def text_body(card, entries, config, unsubscribe, test=False):
         lines += [f"TEST SEND of the {day_label(card['decision_date'])} card.", '']
     lines += [f"FOURTH & VALUE · {edition(card)['banner']}",
               f"{day_label(card['decision_date'], long=True)} · published {clock(card['published_at'])}", '']
+    groups = by_book(entries)
     if entries:
-        lines += [preheader(entries), '']
+        lines += [preheader(entries),
+                  'By book: ' + ' · '.join(f"{g['book']} {len(g['entries'])} ({money(g['stake'])})" for g in groups), '']
     if checks(card):
         lines += ['MORNING PICKS AT 4:30 P.M.'] + [f"- {c['title']} ({c['sport']}): {c['text']}" for c in checks(card)] + ['']
-    for e in entries:
-        lines += [f"{e['index'] + 1}. {e['title']}",
-                  f"   {e['sport']} · {e['game']} · starts {e['starts']}",
-                  f"   {e['price']} at {e['book']} (quoted {e['quoted']})"
-                  + (f" · min price {american(e['lowest'])} or better" if e['lowest'] else ''),
-                  f"   Suggested stake {money(e['stake'])} to win {money(e['to_win'])}",
-                  '   ' + ' · '.join(v for v in (e['confidence'], e['review']) if v)]
-        if e['shared_game']:
-            lines.append('   Shares a game with another pick; they are not independent.')
-        lines += [f'   Before you bet: {c}' for c in e['checks']]
-        if e['link']['url']:
-            lines.append(f"   {e['link']['label']}: {e['link']['url']}")
-        lines += [f'   {state} link: {url}' for state, url in e['link']['alternates']]
-        lines += [f"   I placed this: {e['track_url']}", '']
+    for g in groups:
+        lines += [f"== {book_line(g).upper()} ==", '']
+        for e in g['entries']:
+            lines += [f"{e['index'] + 1}. {e['title']}",
+                      f"   {e['sport']} · {e['game']} · starts {e['starts']}",
+                      f"   {e['price']} at {e['book']} (quoted {e['quoted']})"
+                      + (f" · min price {american(e['lowest'])} or better" if e['lowest'] else ''),
+                      f"   Suggested stake {money(e['stake'])} to win {money(e['to_win'])}",
+                      '   ' + ' · '.join(v for v in (e['confidence'], e['review']) if v)]
+            if e['shared_game']:
+                lines.append('   Shares a game with another pick; they are not independent.')
+            lines += [f'   Before you bet: {c}' for c in e['checks']]
+            if e['link']['url']:
+                lines.append(f"   {e['link']['label']}: {e['link']['url']}")
+            lines += [f'   {state} link: {url}' for state, url in e['link']['alternates']]
+            lines += [f"   I placed this: {e['track_url']}", '']
     lines += notes(card)
     lines += ['', f"Full card and research: {config['site']}/briefing/#daily-picks",
               f"Responsible play: {config['site']}/terms.html#responsible-play",
@@ -329,6 +354,16 @@ def pick_html(e, total):
         + '</td></tr></table></td></tr>')
 
 
+def book_html(group):
+    """The heading above one book's picks."""
+    n = len(group['entries'])
+    return (f'<tr><td style="padding:6px 24px 12px;background:#ffffff">'
+            + p(escape(group['book']), f'padding-bottom:6px;border-bottom:2px solid {INK};font:800 18px/1.3 {FONT};color:{TEXT}')
+            + p(f"{n} pick{'s' if n != 1 else ''} · {escape(money(group['stake']))} total stake · "
+                f"first start {escape(group['first']['starts'])}", f'padding-top:6px;font:400 13px/1.5 {FONT};color:{MUTED}')
+            + '</td></tr>')
+
+
 def html_body(card, entries, config, unsubscribe, test=False):
     site, e_ = config['site'], escape
     link = 'color:#cfd6e0;text-decoration:underline'
@@ -342,7 +377,14 @@ def html_body(card, entries, config, unsubscribe, test=False):
                              + p(e_(label), f'font:700 11px/1.4 {FONT};letter-spacing:.06em;text-transform:uppercase;color:{MUTED}')
                              + p(e_(value), f'font:800 18px/1.3 {FONT};color:{TEXT}') + '</td></tr></table></td>'
                              for label, value, pad in (('Total stake', money(total), 8), ('First start', first, 0)))
-                   + '</tr></table>')
+                   + '</tr></table>'
+                   + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:8px">'
+                   f'<tr><td style="background:{PANEL};border-radius:8px;padding:10px 12px">'
+                   + p('By book', f'font:700 11px/1.4 {FONT};letter-spacing:.06em;text-transform:uppercase;color:{MUTED}')
+                   + ''.join(p(f'<span style="font-weight:700;color:{TEXT}">{e_(g["book"])}</span> · '
+                               f'{len(g["entries"])} pick{"s" if len(g["entries"]) != 1 else ""} · {e_(money(g["stake"]))}',
+                               f'padding-top:2px;font:400 15px/1.5 {FONT};color:{MUTED}') for g in by_book(entries))
+                   + '</td></tr></table>')
     banner = (f'<tr><td style="padding:10px 24px;background:#fff4d6;color:#5c4400;font:600 14px/1.5 {FONT}">'
               f'Test send of the {e_(day_label(card["decision_date"]))} card.</td></tr>' if test else '')
     count = len(entries)
@@ -384,7 +426,7 @@ def html_body(card, entries, config, unsubscribe, test=False):
         + p(f'{e_(headline)} · published {e_(clock(card["published_at"]))}', f'padding-top:4px;font:400 15px/1.5 {FONT};color:{MUTED}')
         + summary + '</td></tr>'
         + morning
-        + ''.join(pick_html(e, count) for e in entries)
+        + ''.join(book_html(g) + ''.join(pick_html(e, count) for e in g['entries']) for g in by_book(entries))
         + f'<tr><td style="background:#ffffff;padding:4px 24px 22px">'
         + ''.join(p(e_(n), f'padding-top:8px;font:400 14px/1.55 {FONT};color:#3a4252') for n in notes(card))
         + '</td></tr>'

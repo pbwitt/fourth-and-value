@@ -345,7 +345,12 @@ integration into the coordinated sports refresh remains future work.
 
 After `Verify this exact edition is live` passes, `scripts/morning_email.py` emails
 the owner today's finished morning edition (`published` or `no_reviewed_candidates`;
-an incomplete edition waits for the recovery start that finishes it). Each pick shows:
+an incomplete edition waits for the recovery start that finishes it). Picks are
+grouped by sportsbook so each book's bets can be placed in one sitting (December 3,
+2026): a "By book" summary under the totals, then a heading per book with its pick
+count, total stake and first start. The book with the most picks comes first, then the
+earliest start; picks keep card order and their card numbers ("Pick 3 of 4") within a
+book. The afternoon email groups its new picks the same way. Each pick shows:
 
 - the exact card quote and its Eastern quote time, and the game's start time
 - the worst price at which it still clears the 1% blend floor, from the card's own
@@ -395,6 +400,19 @@ subscribers:
   Commercial email also needs the sender's postal address in the footer and one-click
   `List-Unsubscribe-Post`, which needs a POST endpoint such as an Edge Function. Add
   age and jurisdiction terms, and disclose any affiliate links.
+
+**No morning email, November 28 to December 3, 2026.** `nfl_data_py` 0.3.3's
+`import_schedules` reads a fixed copy of nflverse's `games.csv` on habitatring.com,
+which began redirecting to a 404. The NFL refresh's "Select upcoming week from the
+schedule" step failed at every start from the 7:05 a.m. ET morning start on November 28,
+and the standalone NFL refreshes failed from November 29, so NFL pages kept the
+November 27 Week 12 data. A failed sport refresh marks the edition `research_incomplete`
+(`research_health` in `scripts/morning_card.py`), recovery starts failed the same way, and
+the email sends only finished editions, so none was sent; the cards themselves were
+published with that status. `scripts/nfl_schedule.py` now reads
+`raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv`, the file's maintained
+home already used by the backtest and calibration scripts, for the week selection, the
+totals predictions and the props fetch.
 
 It sends once per edition: the Resend idempotency key is `morning-card-<edition_id>`,
 so recovery starts that re-verify a finished card send nothing. The only recipient is

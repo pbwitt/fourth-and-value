@@ -130,6 +130,40 @@ class MorningEmailTests(unittest.TestCase):
         entries = email.picks(card(rows=[row(bet_link=slip, bet_link_level='bet'), r, row(book='betus', book_label='BetUS')]), CONFIG)
         self.assertEqual(email.link_summary(entries), 'Book buttons: bet slip 2, no link 1')
 
+    def test_picks_are_grouped_by_book_with_card_numbers_kept(self):
+        rows = [row(player='A One', book='fanduel', book_label='FanDuel', price=-110, commence_time='2026-10-18T23:00:00Z'),
+                row(player='B Two', book='betmgm', book_label='BetMGM', price=150),
+                row(player='C Three', book='fanduel', book_label='FanDuel', price=120, commence_time='2026-10-18T17:00:00Z'),
+                row(player='D Four', book='bovada', book_label='Bovada', price=200, commence_time='2026-10-18T16:00:00Z')]
+        entries = email.picks(card(rows=rows), CONFIG)
+        groups = email.by_book(entries)
+        # Most picks first, then the earliest start; card order within a book.
+        self.assertEqual([g['book'] for g in groups], ['FanDuel', 'Bovada', 'BetMGM'])
+        self.assertEqual([e['index'] for e in groups[0]['entries']], [0, 2])
+        self.assertEqual(groups[0]['stake'], 5 + 4)
+        self.assertEqual(email.book_line(groups[0]), 'FanDuel · 2 picks · $9.00 total stake')
+        mail = email.message(card(rows=rows), CONFIG, UNSUBSCRIBE)
+        text = mail['text']
+        self.assertIn('By book: FanDuel 2 ($9.00) · Bovada 1 ($2.50) · BetMGM 1 ($3.50)', text)
+        self.assertIn('4 picks · first start 12:00 PM EDT · $15.00 total stake · 3 books', text)
+        heads = [text.index(h) for h in ('== FANDUEL · 2 PICKS', '== BOVADA · 1 PICK ·', '== BETMGM · 1 PICK ·')]
+        self.assertEqual(heads, sorted(heads))
+        picks_at = [text.index(f'{n}. {who}') for n, who in ((1, 'A One'), (3, 'C Three'), (4, 'D Four'), (2, 'B Two'))]
+        self.assertEqual(picks_at, sorted(picks_at), 'each pick sits under its book and keeps its card number')
+        self.assertLess(heads[0], picks_at[0])
+        self.assertLess(picks_at[1], heads[1])
+        self.assertIn('pick=2&stake=4.00', text, '"I placed this" still names the card pick')
+        html = mail['html']
+        self.assertIn('By book', html)
+        self.assertIn('2 picks · $9.00 total stake · first start 1:00 PM EDT', html)
+        self.assertLess(html.index('A One'), html.index('C Three'))
+        self.assertLess(html.index('C Three'), html.index('D Four'))
+        self.assertLess(html.index('D Four'), html.index('B Two'))
+        self.assertIn('Pick 3 of 4', html)
+        # One book: one heading.
+        self.assertEqual(email.message(card(), CONFIG, UNSUBSCRIBE)['text'].count('== '), 1)
+        self.assertNotIn('By book', email.message(card(rows=[], status='no_reviewed_candidates'), CONFIG, UNSUBSCRIBE)['html'])
+
     def test_shared_game_empty_cards_and_test_sends_say_so(self):
         mail = email.message(card(rows=[row(), row(player='Valeri Nichushkin')]), CONFIG, UNSUBSCRIBE)
         self.assertEqual(mail['text'].count('Shares a game with another pick'), 2)
