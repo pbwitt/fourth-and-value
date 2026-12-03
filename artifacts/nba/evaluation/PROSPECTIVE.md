@@ -1,12 +1,12 @@
 # NBA v1 shadow model: prospective grading
 
-Model `nba-v1.0`, generated Thu, Dec 3, 2026, 6:51 AM EST. 307 of 307 tipped games graded through Dec 2; 29104 main-line and 60909 alternate-line forecasts.
+Model `nba-v1.0`, generated Thu, Dec 3, 2026, 5:06 PM EST. 307 of 307 tipped games graded through Dec 2; 29104 main-line and 60909 alternate-line forecasts.
 
 Log loss is lower-is-better; negative differences favor the model or blend. Movement is in probability points toward the model's earlier lean (positive means the market came to the model). The card pool is every offer that would have passed the NHL card's price rule, before research review and card caps.
 
 | Market | Games | Model − market | 10% blend − market | Market moved toward model | Card pool | Readiness |
 |---|---|---|---|---|---|---|
-| **All props** | 307 | +0.011 (+0.007 to +0.014) | -0.000 (-0.001 to +0.000) | +0.92 (+0.84 to +1.02) | 1419-1635-0, -60.56u | not supported |
+| **All props** | 307 | +0.011 (+0.007 to +0.015) | -0.000 (-0.001 to +0.000) | +0.92 (+0.84 to +1.02) | 1419-1635-0, -60.56u | not supported |
 | **All game lines** | 307 | +0.027 (+0.013 to +0.041) | +0.001 (-0.000 to +0.003) | +0.34 (+0.10 to +0.60) | 45-86-0, -11.77u | not supported |
 | Moneyline | 307 | +0.031 (+0.011 to +0.052) | +0.002 (-0.001 to +0.004) | +0.67 (+0.24 to +1.08) | 27-72-0, -15.06u | not supported |
 | Spread | 304 | +0.025 (+0.002 to +0.049) | +0.001 (-0.001 to +0.003) | -0.09 (-0.28 to +0.10) | 15-11-0, +3.45u | not supported |
