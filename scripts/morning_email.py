@@ -1,7 +1,13 @@
-"""Owner email for the morning card and the afternoon picks: each pick with a suggested
-stake, the lowest price that still makes the card, a link to the book and a link that
-opens Bet Tracker's form. The afternoon email also lists each morning pick's 4:30 p.m.
-price check, and is skipped when it has no new pick and every morning pick still qualifies.
+"""Owner email for the morning card and the afternoon picks, grouped by sportsbook: each
+pick with a suggested stake, the lowest price that still makes the card, a link to the
+book and a link that opens Bet Tracker's form. The afternoon email also lists each morning
+pick's 4:30 p.m. price check, and is skipped when it has no new pick and every morning pick
+still qualifies.
+
+A morning edition whose research did not finish is emailed once, from the last recovery
+start (config 'incomplete_after_et', 8:35 a.m. ET): the reviewed picks as usual, plus the
+edition's labeled unreviewed model picks at a reduced stake and a banner saying what did
+not finish. Earlier starts leave it for recovery.
 
 It reads the published docs/briefing/morning-card.json (or afternoon-card.json) only. It never places a bet,
 changes the card or calls a model. One email per edition: the Resend idempotency key is
@@ -45,6 +51,8 @@ CONFIDENCE = {'high': 'High confidence', 'moderate': 'Moderate confidence'}
 INK, GREEN, BLUE = '#0f1418', '#22c55e', '#4c6fff'
 TEXT, MUTED, LINE, PAGE, PANEL = '#1d2433', '#5b6475', '#e3e7ee', '#eef1f5', '#f6f8fb'
 ACCENT = {'high': GREEN, 'moderate': BLUE}
+# Unreviewed picks: amber, like the site's cautions; the pill's dark text keeps 4.5:1.
+AMBER, AMBER_BG, AMBER_TEXT = '#d97706', '#fde68a', '#5c4400'
 FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 
 
@@ -102,9 +110,10 @@ def lowest_price(row):
     return -math.floor(round(100 / (need - 1), 6))
 
 
-def stake(price, config):
-    """Risk at most one unit and try to win at most one unit, so long shots stake less."""
-    unit, step = config['unit_usd'], config['stake_step_usd']
+def stake(price, config, fraction=1.0):
+    """Risk at most one unit and try to win at most one unit, so long shots stake less.
+    `fraction` scales the unit (unreviewed picks)."""
+    unit, step = config['unit_usd'] * fraction, config['stake_step_usd']
     raw = unit if price < 100 else unit * 100 / price
     amount = max(config['min_stake_usd'], round(raw / step) * step)
     return amount, amount * (decimal(price) - 1)
@@ -146,33 +155,78 @@ def reader_states(setting, decision_date):
     return [s for s in setting or [] if isinstance(s, str)]
 
 
+def incomplete(card):
+    """A morning edition whose research did not finish."""
+    return card.get('kind') != 'afternoon' and card.get('status') == 'research_incomplete'
+
+
+def unreviewed_rows(card):
+    """An incomplete edition's labeled model-only picks (scripts/morning_card.py)."""
+    return [r for r in card.get('unreviewed') or [] if isinstance(r, dict) and r.get('unreviewed') is True] if incomplete(card) else []
+
+
 def picks(card, config, states=None):
-    """What each email entry shows, in card order, for a reader who bets in `states`.
-    Today there is one reader and config['states'] holds theirs (DC on weekdays, MD
-    on weekends)."""
+    """What each email entry shows, for a reader who bets in `states`: the card's picks in
+    card order, then an incomplete edition's unreviewed picks. Today there is one reader
+    and config['states'] holds theirs (DC on weekdays, MD on weekends)."""
     states = reader_states(config.get('states'), card['decision_date']) if states is None else states
+    reviewed, extra = card.get('rows') or [], unreviewed_rows(card)
     games = {}
-    for row in card.get('rows') or []:
+    for row in reviewed + extra:
         group = row.get('exposure_group') or f"{row.get('sport')}:{row.get('game_id')}"
         games[group] = games.get(group, 0) + 1
     out = []
-    for index, row in enumerate(card.get('rows') or []):
-        price = row['price']
-        amount, win = stake(price, config)
-        group = row.get('exposure_group') or f"{row.get('sport')}:{row.get('game_id')}"
-        checks = (row.get('qualitative_review') or {}).get('open_checks') or []
-        level = (row.get('blend') or {}).get('confidence')
-        out.append(dict(
-            index=index, sport=row.get('sport'), game=row.get('game'), starts=clock(row['commence_time']),
-            start_at=row['commence_time'], title=bet_title(row), price=american(price),
-            book=row.get('book_label') or row.get('book'), link=book_link(row, config, states),
-            lowest=lowest_price(row), stake=amount, to_win=win, level=level, confidence=CONFIDENCE.get(level),
-            review=review_label(row), quoted=clock(row['quoted_at']),
-            checks=[c for c in checks if isinstance(c, str)][:config['open_checks_shown']],
-            shared_game=games[group] > 1,
-            track_url=config['site'] + '/briefing/?' + urlencode(dict(
-                edition=card['edition_id'], pick=index, stake=f'{amount:.2f}')) + '#daily-picks'))
+    for unreviewed, rows in ((False, reviewed), (True, extra)):
+        for index, row in enumerate(rows):
+            out.append(entry(card, config, states, row, index, len(rows), unreviewed, games))
     return out
+
+
+def entry(card, config, states, row, index, total, unreviewed, games):
+    """One pick as the email shows it. An unreviewed pick has no review or open checks,
+    a reduced stake, and its "I placed this" link names its place in the unreviewed list."""
+    price = row['price']
+    amount, win = stake(price, config, config.get('unreviewed_stake_fraction', 0.5) if unreviewed else 1.0)
+    group = row.get('exposure_group') or f"{row.get('sport')}:{row.get('game_id')}"
+    checks = [] if unreviewed else (row.get('qualitative_review') or {}).get('open_checks') or []
+    level = (row.get('blend') or {}).get('confidence')
+    link = {'edition': card['edition_id'], 'unreviewed' if unreviewed else 'pick': index, 'stake': f'{amount:.2f}'}
+    return dict(
+        index=index, unreviewed=unreviewed, number=f'U{index + 1}' if unreviewed else str(index + 1),
+        label=f"{'Unreviewed pick' if unreviewed else 'Pick'} {index + 1} of {total}",
+        sport=row.get('sport'), game=row.get('game'), starts=clock(row['commence_time']),
+        start_at=row['commence_time'], title=bet_title(row), price=american(price),
+        book=row.get('book_label') or row.get('book'), book_key=row.get('book') or row.get('book_label'),
+        link=book_link(row, config, states),
+        lowest=lowest_price(row), stake=amount, to_win=win, level=level, confidence=CONFIDENCE.get(level),
+        review='' if unreviewed else review_label(row), quoted=clock(row['quoted_at']),
+        checks=[c for c in checks if isinstance(c, str)][:config['open_checks_shown']],
+        shared_game=games[group] > 1,
+        track_url=config['site'] + '/briefing/?' + urlencode(link) + '#daily-picks')
+
+
+def by_book(entries):
+    """The picks grouped by sportsbook, so each book's bets can be placed in one sitting:
+    the book with the most picks first (then the earliest start, then the name), and
+    card order within a book, reviewed picks before unreviewed ones. Pick numbers stay
+    the card's."""
+    groups = {}
+    for e in entries:
+        groups.setdefault(e['book_key'], []).append(e)
+    out = [dict(key=key, book=items[0]['book'], entries=items, stake=sum(e['stake'] for e in items),
+                first=min(items, key=lambda e: e['start_at'])) for key, items in groups.items()]
+    return sorted(out, key=lambda g: (-len(g['entries']), g['first']['start_at'], str(g['book']).lower()))
+
+
+def book_line(group):
+    """'FanDuel · 2 picks · $8.50 total stake', with '(1 unreviewed)' when there are any."""
+    return f"{group['book']} · {count_text(group['entries'])} · {money(group['stake'])} total stake"
+
+
+def count_text(entries):
+    """'3 picks', or '3 picks (1 unreviewed)'."""
+    n, u = len(entries), sum(e['unreviewed'] for e in entries)
+    return f"{n} pick{'s' if n != 1 else ''}" + (f' ({u} unreviewed)' if u else '')
 
 
 def edition(card):
@@ -181,6 +235,11 @@ def edition(card):
 
 def subject(card, entries, test=False):
     n, name = len(entries), edition(card)['name']
+    if incomplete(card):
+        u = sum(e['unreviewed'] for e in entries)
+        picks_text = f"{n - u} pick{'s' if n - u != 1 else ''}" + (f' + {u} unreviewed' if u else '')
+        return ('[Test] ' if test else '') + f"{name} · {day_label(card['decision_date'])} · " + (
+            f'{picks_text} · research incomplete' if n else 'Research incomplete, no picks')
     empty = 'Morning price check' if card.get('kind') == 'afternoon' else 'No picks today'
     body = (f"{name} · {day_label(card['decision_date'])} · {n} {'new ' if card.get('kind') == 'afternoon' else ''}pick{'s' if n != 1 else ''}" if n
             else f"{name} · {day_label(card['decision_date'])} · {empty}")
@@ -215,11 +274,29 @@ def preheader(entries, card=None):
         changed = sum(not c['ok'] for c in checks(card))
         return f"No new picks · {changed} morning pick{'s' if changed != 1 else ''} no longer qualif{'y' if changed != 1 else 'ies'}"
     if not entries:
-        return 'No reviewed offer cleared today’s card.'
+        return 'Research did not finish; nothing was ready to bet.' if incomplete(card or {}) else 'No reviewed offer cleared today’s card.'
     first = min(entries, key=lambda e: e['start_at'])
     total = sum(e['stake'] for e in entries)
-    return (f"{len(entries)} pick{'s' if len(entries) != 1 else ''} · first start {first['starts']} · "
-            f"{money(total)} total stake")
+    books = len(by_book(entries))
+    return (('Research incomplete · ' if incomplete(card or {}) else '') + f"{count_text(entries)} · first start {first['starts']} · "
+            f"{money(total)} total stake · {books} book{'s' if books != 1 else ''}")
+
+
+def incomplete_banner(card, entries):
+    """What did not finish and what that means for the picks below (incomplete editions)."""
+    if not incomplete(card):
+        return []
+    reviewed = sum(not e['unreviewed'] for e in entries)
+    sports = sorted({e['sport'] for e in entries if e['unreviewed']})
+    issues = [i for i in (card.get('research') or {}).get('issues') or [] if isinstance(i, str)]
+    lines = ['Research did not finish this morning, so this is what was ready at the last recovery start.',
+             (f"{reviewed} pick{'s' if reviewed != 1 else ''} passed research as usual. " if reviewed else 'No pick passed research. ')
+             + (f"Unreviewed picks are the model's best bets in {' and '.join(sports)}, where research did not finish: "
+                'no news, injury or price review, so they carry half the usual stake.' if sports else
+                'No unreviewed model picks were available.')]
+    if issues:
+        lines.append('What did not finish: ' + '; '.join(issues) + '.')
+    return lines
 
 
 def notes(card):
@@ -227,6 +304,10 @@ def notes(card):
         return ['New picks from the 4:30 p.m. prices; markets already on the morning card are left out. '
                 'Bet only at the min price or better.' if card.get('rows') else
                 'No new pick cleared this afternoon. The morning picks above were checked at the 4:30 p.m. prices.',
+                'Experimental model and research. Analysis, not a guarantee. Bet responsibly.']
+    if incomplete(card):
+        return (['Prices are from the morning card and move during the day. Bet only at the min price or better.']
+                if card.get('rows') or unreviewed_rows(card) else []) + [
                 'Experimental model and research. Analysis, not a guarantee. Bet responsibly.']
     if card.get('rows'):
         return ['Prices are from the morning card and move during the day. Bet only at the min price or better; '
@@ -242,24 +323,31 @@ def text_body(card, entries, config, unsubscribe, test=False):
         lines += [f"TEST SEND of the {day_label(card['decision_date'])} card.", '']
     lines += [f"FOURTH & VALUE · {edition(card)['banner']}",
               f"{day_label(card['decision_date'], long=True)} · published {clock(card['published_at'])}", '']
+    if incomplete(card):
+        lines += ['RESEARCH INCOMPLETE'] + incomplete_banner(card, entries) + ['']
+    groups = by_book(entries)
     if entries:
-        lines += [preheader(entries), '']
+        lines += [preheader(entries, card),
+                  'By book: ' + ' · '.join(f"{g['book']} {len(g['entries'])} ({money(g['stake'])})" for g in groups), '']
     if checks(card):
         lines += ['MORNING PICKS AT 4:30 P.M.'] + [f"- {c['title']} ({c['sport']}): {c['text']}" for c in checks(card)] + ['']
-    for e in entries:
-        lines += [f"{e['index'] + 1}. {e['title']}",
-                  f"   {e['sport']} · {e['game']} · starts {e['starts']}",
-                  f"   {e['price']} at {e['book']} (quoted {e['quoted']})"
-                  + (f" · min price {american(e['lowest'])} or better" if e['lowest'] else ''),
-                  f"   Suggested stake {money(e['stake'])} to win {money(e['to_win'])}",
-                  '   ' + ' · '.join(v for v in (e['confidence'], e['review']) if v)]
-        if e['shared_game']:
-            lines.append('   Shares a game with another pick; they are not independent.')
-        lines += [f'   Before you bet: {c}' for c in e['checks']]
-        if e['link']['url']:
-            lines.append(f"   {e['link']['label']}: {e['link']['url']}")
-        lines += [f'   {state} link: {url}' for state, url in e['link']['alternates']]
-        lines += [f"   I placed this: {e['track_url']}", '']
+    for g in groups:
+        lines += [f"== {book_line(g).upper()} ==", '']
+        for e in g['entries']:
+            lines += [f"{e['number']}. {'UNREVIEWED · ' if e['unreviewed'] else ''}{e['title']}",
+                      f"   {e['sport']} · {e['game']} · starts {e['starts']}",
+                      f"   {e['price']} at {e['book']} (quoted {e['quoted']})"
+                      + (f" · min price {american(e['lowest'])} or better" if e['lowest'] else ''),
+                      f"   Suggested stake {money(e['stake'])} to win {money(e['to_win'])}",
+                      '   ' + ('Unreviewed model pick: no news, injury or price review' if e['unreviewed']
+                               else ' · '.join(v for v in (e['confidence'], e['review']) if v))]
+            if e['shared_game']:
+                lines.append('   Shares a game with another pick; they are not independent.')
+            lines += [f'   Before you bet: {c}' for c in e['checks']]
+            if e['link']['url']:
+                lines.append(f"   {e['link']['label']}: {e['link']['url']}")
+            lines += [f'   {state} link: {url}' for state, url in e['link']['alternates']]
+            lines += [f"   I placed this: {e['track_url']}", '']
     lines += notes(card)
     lines += ['', f"Full card and research: {config['site']}/briefing/#daily-picks",
               f"Responsible play: {config['site']}/terms.html#responsible-play",
@@ -291,18 +379,21 @@ def stat(label, value, detail):
             + p(escape(detail), f'font:400 13px/1.4 {FONT};color:{MUTED}') + '</td>')
 
 
-def pick_html(e, total):
-    accent = ACCENT.get(e['level'], LINE)
-    pill = (f'<span style="display:inline-block;padding:3px 9px;border-radius:999px;background:{accent};'
+def pick_html(e):
+    accent = AMBER if e['unreviewed'] else ACCENT.get(e['level'], LINE)
+    pill = (f'<span style="display:inline-block;padding:3px 9px;border-radius:999px;background:{AMBER_BG};'
+            f'color:{AMBER_TEXT};font:700 12px/1.4 {FONT}">Unreviewed</span> ' if e['unreviewed'] else
+            f'<span style="display:inline-block;padding:3px 9px;border-radius:999px;background:{accent};'
             f'color:{INK if e["level"] == "high" else "#ffffff"};font:700 12px/1.4 {FONT}">{escape(e["confidence"])}</span> '
             if e['confidence'] else '')
+    review = 'Model pick only: no news, injury or price review.' if e['unreviewed'] else e['review']
     checks = ''.join(f'<li style="margin:0 0 4px">{escape(c)}</li>' for c in e['checks'])
     return (
         f'<tr><td style="padding:0 24px 14px;background:#ffffff">'
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
         f'style="border:1px solid {LINE};border-left:4px solid {accent};border-radius:10px;border-collapse:separate">'
         f'<tr><td style="padding:16px 18px">'
-        + p(f'<span style="font-weight:700;color:{TEXT}">Pick {e["index"] + 1} of {total}</span> · '
+        + p(f'<span style="font-weight:700;color:{AMBER_TEXT if e["unreviewed"] else TEXT}">{escape(e["label"])}</span> · '
             f'{escape(e["sport"])} · {escape(e["game"])} · {escape(e["starts"])}',
             f'font:400 13px/1.5 {FONT};color:{MUTED}')
         + p(escape(e['title']), f'padding:4px 0 2px;font:700 19px/1.35 {FONT};color:{TEXT}')
@@ -311,8 +402,8 @@ def pick_html(e, total):
         + stat('Min price', american(e['lowest']) if e['lowest'] else '—', 'or better' if e['lowest'] else 'not available')
         + stat('Stake', money(e['stake']), f"to win {money(e['to_win'])}")
         + '</tr></table>'
-        + (p(pill + f'<span style="color:{TEXT}">{escape(e["review"])}</span>', f'padding-top:2px;font:400 14px/1.6 {FONT}')
-           if pill or e['review'] else '')
+        + (p(pill + f'<span style="color:{TEXT}">{escape(review)}</span>', f'padding-top:2px;font:400 14px/1.6 {FONT}')
+           if pill or review else '')
         + (p('Shares a game with another pick; they are not independent.',
              f'padding-top:8px;font:400 14px/1.5 {FONT};color:#8a5a00') if e['shared_game'] else '')
         + ((p('Before you bet', f'padding-top:12px;font:700 14px/1.5 {FONT};color:{TEXT}')
@@ -329,6 +420,15 @@ def pick_html(e, total):
         + '</td></tr></table></td></tr>')
 
 
+def book_html(group):
+    """The heading above one book's picks."""
+    return (f'<tr><td style="padding:6px 24px 12px;background:#ffffff">'
+            + p(escape(group['book']), f'padding-bottom:6px;border-bottom:2px solid {INK};font:800 18px/1.3 {FONT};color:{TEXT}')
+            + p(f"{escape(count_text(group['entries']))} · {escape(money(group['stake']))} total stake · "
+                f"first start {escape(group['first']['starts'])}", f'padding-top:6px;font:400 13px/1.5 {FONT};color:{MUTED}')
+            + '</td></tr>')
+
+
 def html_body(card, entries, config, unsubscribe, test=False):
     site, e_ = config['site'], escape
     link = 'color:#cfd6e0;text-decoration:underline'
@@ -342,12 +442,26 @@ def html_body(card, entries, config, unsubscribe, test=False):
                              + p(e_(label), f'font:700 11px/1.4 {FONT};letter-spacing:.06em;text-transform:uppercase;color:{MUTED}')
                              + p(e_(value), f'font:800 18px/1.3 {FONT};color:{TEXT}') + '</td></tr></table></td>'
                              for label, value, pad in (('Total stake', money(total), 8), ('First start', first, 0)))
-                   + '</tr></table>')
+                   + '</tr></table>'
+                   + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:8px">'
+                   f'<tr><td style="background:{PANEL};border-radius:8px;padding:10px 12px">'
+                   + p('By book', f'font:700 11px/1.4 {FONT};letter-spacing:.06em;text-transform:uppercase;color:{MUTED}')
+                   + ''.join(p(f'<span style="font-weight:700;color:{TEXT}">{e_(g["book"])}</span> · '
+                               f'{e_(count_text(g["entries"]))} · {e_(money(g["stake"]))}',
+                               f'padding-top:2px;font:400 15px/1.5 {FONT};color:{MUTED}') for g in by_book(entries))
+                   + '</td></tr></table>')
     banner = (f'<tr><td style="padding:10px 24px;background:#fff4d6;color:#5c4400;font:600 14px/1.5 {FONT}">'
               f'Test send of the {e_(day_label(card["decision_date"]))} card.</td></tr>' if test else '')
+    notice = incomplete_banner(card, entries)
+    if notice:
+        banner += (f'<tr><td style="padding:14px 24px;background:{AMBER_BG};border-left:4px solid {AMBER}">'
+                   + p('Research incomplete', f'font:800 15px/1.4 {FONT};color:{AMBER_TEXT}')
+                   + ''.join(p(e_(line), f'padding-top:4px;font:400 14px/1.5 {FONT};color:{AMBER_TEXT}') for line in notice)
+                   + '</td></tr>')
     count = len(entries)
     later = card.get('kind') == 'afternoon'
-    headline = (f'{count} {"new " if later else ""}pick{"s" if count != 1 else ""}' if count
+    headline = (count_text(entries) if count and incomplete(card) else 'Research incomplete' if incomplete(card)
+                else f'{count} {"new " if later else ""}pick{"s" if count != 1 else ""}' if count
                 else 'No new picks' if later else 'No picks today')
     morning = ''
     if checks(card):
@@ -384,7 +498,7 @@ def html_body(card, entries, config, unsubscribe, test=False):
         + p(f'{e_(headline)} · published {e_(clock(card["published_at"]))}', f'padding-top:4px;font:400 15px/1.5 {FONT};color:{MUTED}')
         + summary + '</td></tr>'
         + morning
-        + ''.join(pick_html(e, count) for e in entries)
+        + ''.join(book_html(g) + ''.join(pick_html(e) for e in g['entries']) for g in by_book(entries))
         + f'<tr><td style="background:#ffffff;padding:4px 24px 22px">'
         + ''.join(p(e_(n), f'padding-top:8px;font:400 14px/1.55 {FONT};color:#3a4252') for n in notes(card))
         + '</td></tr>'
@@ -422,18 +536,23 @@ def message(card, config, unsubscribe, test=False):
                 headers={'List-Unsubscribe': f'<{unsubscribe}>'})
 
 
-def skip_reason(card, now, expected=None, kind='morning'):
-    """Why this card is not today's finished edition of this kind, or None to send it."""
+def skip_reason(card, now, expected=None, kind='morning', incomplete_after=None):
+    """Why this card is not today's edition of this kind to send, or None to send it.
+    A morning edition whose research did not finish is sent only from `incomplete_after`
+    ('HH:MM' Eastern, the last recovery start); earlier starts leave it for recovery."""
     if expected and card.get('edition_id') != expected:
         return 'edition_mismatch'
     if card.get('schema_version') != 1 or card.get('kind') != kind:
         return 'not_a_morning_edition' if kind == 'morning' else 'not_an_afternoon_edition'
     if not isinstance(card.get('edition_id'), str) or not card['edition_id']:
         return 'no_edition_id'
-    if card.get('status') not in FINAL:
+    late = kind == 'morning' and card.get('status') == 'research_incomplete' and isinstance(incomplete_after, str)
+    if card.get('status') not in FINAL and not late:
         return 'edition_not_final'
     if card.get('decision_date') != now.astimezone(EASTERN).date().isoformat():
         return 'not_today'
+    if late and now.astimezone(EASTERN).strftime('%H:%M') < incomplete_after:
+        return 'awaiting_recovery'
     # The afternoon email is for new picks or a morning pick that stopped qualifying.
     if kind == 'afternoon' and not card.get('rows') and all(c['ok'] for c in checks(card)):
         return 'nothing_new'
@@ -481,7 +600,7 @@ def run(now, *, card_path=None, config_path=CONFIG, expected=None, test=False, p
     env = os.environ if env is None else env
     card = json.loads(Path(card_path or EDITIONS[kind]['card']).read_text())
     config = json.loads(Path(config_path).read_text())
-    reason = None if test else skip_reason(card, now, expected, kind)
+    reason = None if test else skip_reason(card, now, expected, kind, config.get('incomplete_after_et'))
     if reason:
         return reason
     if preview:
@@ -496,7 +615,11 @@ def run(now, *, card_path=None, config_path=CONFIG, expected=None, test=False, p
     mail = message(card, config, unsubscribe_url(config, row['token']), test)
     print(link_summary(picks(card, config)))
     prefix = 'afternoon-picks' if kind == 'afternoon' else 'morning-card'
+    # One incomplete-edition email per day: a later start that also ends incomplete
+    # publishes another edition, which is not sent again. A start that finishes research
+    # sends that finished edition under its own key.
     key = (f"{prefix}-test-{card.get('edition_id')}-{now:%Y%m%d%H%M}" if test
+           else f"{prefix}-incomplete-{card['decision_date']}" if incomplete(card)
            else f"{prefix}-{card['edition_id']}")
     return send(mail, key, env, post)
 
@@ -514,6 +637,8 @@ MESSAGES = {
     'nothing_new': 'No new afternoon pick and every morning pick still qualifies; nothing sent.',
     'no_edition_id': 'The card has no edition id; nothing sent.',
     'edition_not_final': 'Research is incomplete; the recovery start that finishes it sends the email.',
+    'awaiting_recovery': ('Research is incomplete and a later recovery start may finish it; '
+                          'the last morning start emails what was reviewed.'),
     'not_today': "The card is not today's; nothing sent.",
 }
 

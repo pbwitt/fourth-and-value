@@ -130,6 +130,40 @@ class MorningEmailTests(unittest.TestCase):
         entries = email.picks(card(rows=[row(bet_link=slip, bet_link_level='bet'), r, row(book='betus', book_label='BetUS')]), CONFIG)
         self.assertEqual(email.link_summary(entries), 'Book buttons: bet slip 2, no link 1')
 
+    def test_picks_are_grouped_by_book_with_card_numbers_kept(self):
+        rows = [row(player='A One', book='fanduel', book_label='FanDuel', price=-110, commence_time='2026-10-18T23:00:00Z'),
+                row(player='B Two', book='betmgm', book_label='BetMGM', price=150),
+                row(player='C Three', book='fanduel', book_label='FanDuel', price=120, commence_time='2026-10-18T17:00:00Z'),
+                row(player='D Four', book='bovada', book_label='Bovada', price=200, commence_time='2026-10-18T16:00:00Z')]
+        entries = email.picks(card(rows=rows), CONFIG)
+        groups = email.by_book(entries)
+        # Most picks first, then the earliest start; card order within a book.
+        self.assertEqual([g['book'] for g in groups], ['FanDuel', 'Bovada', 'BetMGM'])
+        self.assertEqual([e['index'] for e in groups[0]['entries']], [0, 2])
+        self.assertEqual(groups[0]['stake'], 5 + 4)
+        self.assertEqual(email.book_line(groups[0]), 'FanDuel · 2 picks · $9.00 total stake')
+        mail = email.message(card(rows=rows), CONFIG, UNSUBSCRIBE)
+        text = mail['text']
+        self.assertIn('By book: FanDuel 2 ($9.00) · Bovada 1 ($2.50) · BetMGM 1 ($3.50)', text)
+        self.assertIn('4 picks · first start 12:00 PM EDT · $15.00 total stake · 3 books', text)
+        heads = [text.index(h) for h in ('== FANDUEL · 2 PICKS', '== BOVADA · 1 PICK ·', '== BETMGM · 1 PICK ·')]
+        self.assertEqual(heads, sorted(heads))
+        picks_at = [text.index(f'{n}. {who}') for n, who in ((1, 'A One'), (3, 'C Three'), (4, 'D Four'), (2, 'B Two'))]
+        self.assertEqual(picks_at, sorted(picks_at), 'each pick sits under its book and keeps its card number')
+        self.assertLess(heads[0], picks_at[0])
+        self.assertLess(picks_at[1], heads[1])
+        self.assertIn('pick=2&stake=4.00', text, '"I placed this" still names the card pick')
+        html = mail['html']
+        self.assertIn('By book', html)
+        self.assertIn('2 picks · $9.00 total stake · first start 1:00 PM EDT', html)
+        self.assertLess(html.index('A One'), html.index('C Three'))
+        self.assertLess(html.index('C Three'), html.index('D Four'))
+        self.assertLess(html.index('D Four'), html.index('B Two'))
+        self.assertIn('Pick 3 of 4', html)
+        # One book: one heading.
+        self.assertEqual(email.message(card(), CONFIG, UNSUBSCRIBE)['text'].count('== '), 1)
+        self.assertNotIn('By book', email.message(card(rows=[], status='no_reviewed_candidates'), CONFIG, UNSUBSCRIBE)['html'])
+
     def test_shared_game_empty_cards_and_test_sends_say_so(self):
         mail = email.message(card(rows=[row(), row(player='Valeri Nichushkin')]), CONFIG, UNSUBSCRIBE)
         self.assertEqual(mail['text'].count('Shares a game with another pick'), 2)
@@ -151,6 +185,67 @@ class MorningEmailTests(unittest.TestCase):
         # 11:25 p.m. Eastern on Oct 18 is already Oct 19 in UTC; the card is still today's.
         late = datetime(2026, 10, 19, 3, 25, tzinfo=timezone.utc)
         self.assertIsNone(email.skip_reason(card(), late))
+
+    def test_incomplete_research_is_sent_from_the_last_recovery_start_with_labeled_unreviewed_picks(self):
+        last = '08:35'
+        early, at, later = (datetime(2026, 10, 18, h, m, tzinfo=timezone.utc) for h, m in ((12, 34), (12, 35), (15, 0)))
+        issues = ['NFL: refresh failed or did not finish', 'NHL: no completed assessments (daily research allowance reached)']
+        extra = [row(player='Model One', book='fanduel', book_label='FanDuel', price=-110, game_id='g9', exposure_group='NHL:g9',
+                     qualitative_review=None, unreviewed=True),
+                 row(player='Model Two', price=150, qualitative_review=None, unreviewed=True)]
+        broken = card(status='research_incomplete', research=dict(issues=issues), unreviewed=extra)
+        # 8:34 a.m. EDT is before the last start; 8:35 sends. Afternoon and unset cutoffs never send it.
+        self.assertEqual(email.skip_reason(broken, early, incomplete_after=last), 'awaiting_recovery')
+        self.assertIsNone(email.skip_reason(broken, at, incomplete_after=last))
+        self.assertIsNone(email.skip_reason(broken, later, expected='edition-a', incomplete_after=last))
+        self.assertEqual(email.skip_reason(broken, at), 'edition_not_final')
+        self.assertEqual(email.skip_reason(dict(broken, decision_date='2026-10-17'), at, incomplete_after=last), 'not_today')
+        self.assertEqual(email.skip_reason(dict(broken, kind='afternoon'), at, kind='afternoon', incomplete_after=last), 'edition_not_final')
+        self.assertEqual(CONFIG['incomplete_after_et'], last)
+        mail = email.message(broken, CONFIG, UNSUBSCRIBE)
+        text, html = mail['text'], mail['html']
+        self.assertEqual(mail['subject'], 'Morning Card · Sun, Oct 18 · 1 pick + 2 unreviewed · research incomplete')
+        self.assertIn('RESEARCH INCOMPLETE', text)
+        self.assertIn("Unreviewed picks are the model's best bets in NHL, where research did not finish", text)
+        self.assertIn('What did not finish: NFL: refresh failed or did not finish; NHL: no completed assessments '
+                      '(daily research allowance reached).', text)
+        self.assertIn('U1. UNREVIEWED · Model One Over 0.5 assists', text)
+        self.assertIn('Unreviewed model pick: no news, injury or price review', text)
+        # Half the usual stake: -110 risks $2.50, not $5; +150 risks $1.50, not $3.50.
+        self.assertIn('pick=0&stake=1.50', text, 'the reviewed pick keeps its stake and card number')
+        self.assertIn('unreviewed=0&stake=2.50', text)
+        self.assertIn('unreviewed=1&stake=1.50', text)
+        self.assertEqual(text.count('Before you bet:'), 3, 'only the reviewed pick has open checks')
+        self.assertIn('By book: DraftKings 2 ($3.00) · FanDuel 1 ($2.50)', text)
+        self.assertIn('== DRAFTKINGS · 2 PICKS (1 UNREVIEWED) · $3.00 TOTAL STAKE ==', text)
+        self.assertLess(text.index('1. Sean Monahan'), text.index('U2. UNREVIEWED · Model Two'), 'reviewed first within a book')
+        self.assertIn('Research incomplete · 3 picks (2 unreviewed) · first start', html, 'inbox preview line')
+        self.assertIn('Unreviewed pick 1 of 2', html)
+        self.assertIn('Model pick only: no news, injury or price review.', html)
+        self.assertIn('>Unreviewed</span>', html)
+        self.assertEqual(html.count('>Research incomplete</p>'), 1)
+        # Model-only picks never ride on a finished edition, and an empty incomplete card says so.
+        self.assertFalse(any(e['unreviewed'] for e in email.picks(dict(broken, status='published'), CONFIG)))
+        empty = email.message(card(status='research_incomplete', rows=[], research=dict(issues=issues)), CONFIG, UNSUBSCRIBE)
+        self.assertEqual(empty['subject'], 'Morning Card · Sun, Oct 18 · Research incomplete, no picks')
+        self.assertIn('No pick passed research. No unreviewed model picks were available.', empty['text'])
+        # One incomplete email per day, whichever later incomplete edition the last start publishes.
+        with TemporaryDirectory() as td:
+            path = Path(td) / 'card.json'
+            post, http = Mock(return_value=response(200)), Mock()
+            http.get.return_value = response(200, [{'token': TOKEN, 'subscribed': True}])
+            path.write_text(json.dumps(broken))
+            self.assertEqual(email.run(early, card_path=path, env=ENV, post=post, http=http, expected='edition-a'), 'awaiting_recovery')
+            post.assert_not_called()
+            self.assertEqual(email.run(at, card_path=path, env=ENV, post=post, http=http, expected='edition-a'), 'sent')
+            self.assertEqual(post.call_args.kwargs['headers']['Idempotency-Key'], 'morning-card-incomplete-2026-10-18')
+            path.write_text(json.dumps(dict(broken, edition_id='edition-b')))
+            email.run(later, card_path=path, env=ENV, post=post, http=http, expected='edition-b')
+            self.assertEqual(post.call_args.kwargs['headers']['Idempotency-Key'], 'morning-card-incomplete-2026-10-18')
+            path.write_text(json.dumps(card(edition_id='edition-c')))
+            email.run(later, card_path=path, env=ENV, post=post, http=http, expected='edition-c')
+            self.assertEqual(post.call_args.kwargs['headers']['Idempotency-Key'], 'morning-card-edition-c',
+                             'a start that finishes research still sends the finished card')
 
     def test_subscription_row_is_read_or_created_with_the_service_role(self):
         http = Mock()

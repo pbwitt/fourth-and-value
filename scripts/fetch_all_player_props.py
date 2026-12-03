@@ -89,7 +89,7 @@ def get_week_window(season: int, week: int):
     """
     import pandas as pd
     try:
-        import nfl_data_py as nfl
+        import nfl_schedule as nfl
         sched = nfl.import_schedules([season])
     except Exception as e:
         print(f"[warn] could not load schedule for {season} week {week}: {e}", file=sys.stderr)

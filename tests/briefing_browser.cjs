@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('node:http'),path=require('node:path');
 const {chromium}=require('playwright');
 const {fixture}=require('./briefing_picks.cjs');
-const {collect,shortlist,reviewKey,reviewBetKey,rowKey}=require('../docs/assets/briefing-picks.js');
+const {collect,shortlist,unreviewedShortlist,reviewKey,reviewBetKey,rowKey}=require('../docs/assets/briefing-picks.js');
 const root=path.resolve(__dirname,'../docs');
 const server=http.createServer((req,res)=>{
   let name=decodeURIComponent(req.url.split('?')[0]);if(name.endsWith('/'))name+='index.html';
@@ -261,6 +261,24 @@ const server=http.createServer((req,res)=>{
     assert.doesNotMatch(await page.locator('#daily-picks-rows').textContent(),/Price check/,'a check of another morning edition is not shown');
     assert.match(await page.locator('#afternoon-picks-rows').textContent(),/No new picks qualified this afternoon/);
     delete feeds.Afternoon;
+    // An incomplete edition's unreviewed pick (the owner email's fallback) has no table row;
+    // its link opens Track bet from the stored quote, labeled unreviewed.
+    const stored=feeds.Card;
+    feeds.Card={...stored,kind:'morning',edition_id:'edition-u',status:'research_incomplete',
+      unreviewed:unreviewedShortlist(collect(fixture(now),now).selected,[],['NHL'],now)};
+    await page.goto(base+'/briefing/?edition=edition-u&unreviewed=0&stake=2.5#daily-picks');
+    await page.waitForSelector('#pick-tracker[open]');
+    assert.equal(await page.locator('#track-stake').inputValue(),'2.50');
+    assert.match(await page.locator('#track-bet-description').textContent(),/^NHL · /);
+    assert.match(await page.locator('#track-review').textContent(),/unreviewed model pick/);
+    assert.match(await page.locator('#track-quote').textContent(),/Historical edition quote/);
+    await page.locator('#track-cancel').click();
+    for(const link of ['?edition=edition-u&unreviewed=4&stake=2','?edition=edition-a&unreviewed=0&stake=2']) {
+      await page.goto(base+'/briefing/'+link+'#daily-picks');
+      await page.waitForFunction(()=>!location.search);
+      assert.equal(await page.locator('#pick-tracker[open]').count(),0,`${link} opens nothing`);
+    }
+    feeds.Card=stored;await page.reload();await page.waitForSelector('#daily-picks-rows [data-track-pick]');
     await page.clock.fastForward(6*3600e3);await settled();
     assert.match(await page.locator('#picks-status').textContent(),/Test edition for 2026-09-27/);
     assert.match(await page.locator('#daily-picks-rows').textContent(),/Game started · historical assessment/);

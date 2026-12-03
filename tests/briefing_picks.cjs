@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {collect,shortlist,rowHTML,day,ticketData,reviewKey,reviewBetKey,summaryHTML,comparison,researchStatus}=require('../docs/assets/briefing-picks.js');
+const {collect,shortlist,unreviewedShortlist,editionUnreviewed,rowHTML,day,ticketData,reviewKey,reviewBetKey,summaryHTML,comparison,researchStatus}=require('../docs/assets/briefing-picks.js');
 const now=Date.parse('2026-09-27T12:00:00Z'), iso=t=>new Date(t).toISOString();
 function fixture(t=now) {
   const base={game:'Away @ Home',commence_time:iso(t+3600e3),player:'Example player',side:'Over',line:2.5,price:110,book:'a',book_label:'Book A',market:'player_points',market_label:'Points',quoted_at:iso(t-60e3)};
@@ -257,6 +257,44 @@ assert.equal(shortlist([{...ready,human_decision:'pass'}],now).length,0);
 assert.equal(shortlist([{...ready,qualitative_review:null,human_decision:'select'}],now).length,1);
 assert.equal(shortlist([...large,{...ready,player:'Analyst choice',market:'pitcher_outs',qualitative_review:null,human_decision:'select'}],now)[0].player,'Analyst choice');
 console.log('PASS: bounded reviewed card, independent research pool, equivalent bets, review age and no forced picks.');
+
+// Morning research that did not finish: the model's best unreviewed bets in those sports,
+// labeled and kept apart from the card, under the card's caps and limit counted together.
+{
+  const open=collect(fixture(),now).selected,mlb=open.find(r=>r.sport==='MLB');
+  const picked=unreviewedShortlist(open,[],['MLB','NHL'],now);
+  assert.deepEqual(picked.map(r=>r.sport).sort(),['MLB','NHL']);
+  assert(picked.every(r=>r.unreviewed===true&&!r.qualitative_review));
+  assert.equal(unreviewedShortlist(open,[],[],now).length,0,'only sports whose research did not finish');
+  for(const verdict of ['consider','wait','pass'])
+    assert.equal(unreviewedShortlist([{...ready,qualitative_review:{...ready.qualitative_review,assessment:{...ready.qualitative_review.assessment,verdict}}}],[],['MLB'],now).length,0,'never a reviewed offer: '+verdict);
+  assert.equal(unreviewedShortlist([{...mlb,qualitative_review:{status:'concern'}}],[],['MLB'],now).length,0,'any assessment, even incomplete, excludes it');
+  for(const decision of ['pass','select','watch'])assert.equal(unreviewedShortlist([{...mlb,human_decision:decision}],[],['MLB'],now).length,0);
+  assert.equal(unreviewedShortlist([{...mlb,blend:{...mlb.blend,ev:.31}}],[],['MLB'],now).length,0,'the 30% research tier stays out');
+  assert.equal(unreviewedShortlist([{...mlb,blend:{...mlb.blend,status:'below_threshold'}}],[],['MLB'],now).length,0);
+  assert.equal(unreviewedShortlist([{...mlb,forecast_health:{tier:2}}],[],['MLB'],now).length,0,'healthy forecasts only');
+  assert.equal(unreviewedShortlist([{...mlb,commence_time:iso(now-1)}],[],['MLB'],now).length,0,'started games never');
+  // Caps and limit count the reviewed picks already on the card.
+  const many=markets.map((m,i)=>({...mlb,market:m,player:'Model '+i,game_id:'u'+i}));
+  assert.equal(unreviewedShortlist(many,[],['MLB'],now).length,4,'four per sport');
+  const card=shortlist(markets.slice(0,3).map((m,i)=>({...ready,market:m,player:'Reviewed '+i,game_id:'r'+i})),now);
+  assert.equal(card.length,3);
+  assert.equal(unreviewedShortlist(many,card,['MLB'],now).length,1,'the sport cap includes reviewed picks');
+  const nine=Array.from({length:9},(_,i)=>({...ready,sport:'X'+i,player:'Seed '+i,game_id:'s'+i}));
+  assert.equal(unreviewedShortlist(many,nine,['MLB'],now).length,1,'ten picks in all');
+  assert.equal(unreviewedShortlist([{...mlb,market:'batter_rbis'}],[{...ready,market:'batter_hits'}],['MLB'],now).length,0,'one prop per player in a game');
+  // The email link opens a stored unreviewed pick of today's incomplete edition only.
+  const edition={schema_version:1,kind:'morning',status:'research_incomplete',edition_id:'e',published_at:iso(now),decision_date:day(now),
+    rows:[],unreviewed:[picked[0],{...picked[1],commence_time:iso(now-1)}]};
+  const stored=editionUnreviewed(edition,now+60e3);
+  assert.equal(stored.length,2);
+  assert.equal(stored[0].card_snapshot_at,iso(now));
+  assert.equal(stored[1],null,'an invalid entry keeps its place');
+  assert.deepEqual(editionUnreviewed({...edition,status:'published'},now+60e3),[]);
+  assert.deepEqual(editionUnreviewed(edition,now+86400e3),[],'another day');
+  assert.deepEqual(editionUnreviewed({...edition,unreviewed:[{...picked[0],unreviewed:false}]},now+60e3),[null]);
+}
+console.log('PASS: unreviewed picks for unfinished research: no assessment, healthy forecasts, card caps and limit, separate from the card.');
 
 // Main-card ranks share units across sports; feed order/source scores cannot dominate.
 const pool=collect(fixture(),now).selected.map(readyRow);

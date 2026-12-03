@@ -27,7 +27,7 @@ def load_schedule(season):
     if os.path.exists(cache):
         return pd.read_csv(cache)
 
-    import nfl_data_py as nfl
+    import nfl_schedule as nfl
     schedule = nfl.import_schedules([season])
     os.makedirs(os.path.dirname(cache) or '.', exist_ok=True)
     schedule.to_csv(cache, index=False)
