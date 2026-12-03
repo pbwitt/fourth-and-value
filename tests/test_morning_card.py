@@ -128,6 +128,16 @@ class MorningCardTests(unittest.TestCase):
             self.assertEqual(value['status'],'research_incomplete')
             self.assertEqual(value['research']['reviewed_count'],0)
             self.assertFalse(card.existing_today(root,asof))
+            # The owner email still gets the model's best bets in the unfinished sports,
+            # labeled and kept apart from the card's reviewed rows.
+            self.assertEqual(value['rows'],[])
+            unfinished={s for s,v in value['research']['sports'].items() if v['research_unfinished']}
+            self.assertTrue(value['unreviewed'])
+            self.assertTrue(all(r['unreviewed'] is True and not r.get('qualitative_review') for r in value['unreviewed']))
+            self.assertTrue({r['sport'] for r in value['unreviewed']} <= unfinished)
+            self.assertLessEqual(len(value['unreviewed']),10)
+            archived=json.loads((root/'docs'/value['archive_url'].lstrip('/')).read_text())
+            self.assertEqual(archived['unreviewed'],value['unreviewed'])
             # Mid-run source mutations cannot change the frozen publication input.
             original['NFL']['rows'][0]['point']=999
             self.assertNotEqual(frozen['NFL']['rows'][0]['point'],999)
@@ -152,6 +162,7 @@ class MorningCardTests(unittest.TestCase):
             self.assertEqual(len(value['rows']),2)
             self.assertEqual(value['research']['reviewed_count'],2)
             self.assertTrue(card.existing_today(root,asof))
+            self.assertNotIn('unreviewed',value,'a finished edition carries reviewed picks only')
 
     def test_exhausted_discovery_retry_cannot_become_completed_empty_day(self):
         for status in ('budget_exhausted','already_attempted'):

@@ -1,6 +1,6 @@
 /* Use the exact same selection policy as the public morning table. */
 const fs=require('node:fs');
-const {SPORTS,collect,shortlist,reviewKey,reviewBetKey,comparison,leadKey,priceCheck,editionRows,rowKey}=require('../docs/assets/briefing-picks.js');
+const {SPORTS,collect,shortlist,unreviewedShortlist,reviewKey,reviewBetKey,comparison,leadKey,priceCheck,editionRows,rowKey}=require('../docs/assets/briefing-picks.js');
 const input=JSON.parse(fs.readFileSync(0,'utf8'));
 const asof=Date.parse(input.asof);
 const result=collect(input.feeds,asof);
@@ -21,6 +21,10 @@ if(afternoon){
     pick:{sport:r.sport,game:r.game,player:r.player||'',side:r.side,line:r.line,market:r.market,market_label:r.market_label,price:r.price,book_label:r.book_label||r.book},...c}));
 }
 result.card=shortlist(result.selected,asof);
+// Morning research that did not finish: the model's best unreviewed bets in those sports,
+// kept apart from the card (scripts/morning_card.py stores them only on an incomplete edition).
+if(Array.isArray(input.unreviewed_sports)&&input.unreviewed_sports.length)
+  result.unreviewed=unreviewedShortlist(result.selected,result.card,input.unreviewed_sports,asof);
 result.selected=result.selected.filter(r=>SPORTS.includes(r.sport)).map(r=>({...r,review_key:reviewKey(r),review_bet_key:reviewBetKey(r),
   review_context:{...comparison(r),probability_basis:'conditional_on_nonpush',
     projected_quantity:r.sport==='NFL'?r.mu:r.sport==='NHL'?r.projected_mean:r.model_mean,   // MLB and NBA: model_mean

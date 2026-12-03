@@ -15,6 +15,9 @@ FILES={'morning':'morning-card.json','test':'morning-card.json','afternoon':'aft
 # NBA joined the card with morning-edition-7. Its feed comes from a separate 6:45 a.m. refresh,
 # so while it is new its problems are recorded as notes and never mark an edition incomplete.
 OPTIONAL_SPORTS=('NBA',)
+# Whole review batches that did not produce assessments.
+FAILED_BATCHES=frozenset({'review_unavailable', 'api_key_unavailable', 'expired_during_research',
+    'outside_review_window', 'disabled', 'budget_halted'})
 
 def existing_today(root,now,*,include_test=False,kind='morning'):
     """Only a morning edition completes a normal run; tests may reuse either kind."""
@@ -32,11 +35,19 @@ def existing_today(root,now,*,include_test=False,kind='morning'):
         return False
 
 
+def unfinished_research(board):
+    """A sport whose research did not finish: candidates and no completed assessment, or a
+    failed batch. On an incomplete morning edition its best unreviewed bets go to the owner
+    email, labeled (docs/assets/briefing-picks.js unreviewedShortlist)."""
+    count = board.get('candidate_count', len(board.get('candidates', [])))
+    done = board.get('reviewed_count', sum(bool(r.get('qualitative_review')) for r in board.get('candidates', [])))
+    return bool(count and not done) or bool(FAILED_BATCHES.intersection(
+        board.get('batch_statuses', [])+[board.get('review_status', 'not_requested')]))
+
+
 def research_health(feeds, reviews, selected, now, refresh_results, kind='morning'):
     """Distinguish bounded coverage and a legitimate no-pick day from failures."""
     sports, issues, notes = {}, [], []
-    failed_batches = {'review_unavailable', 'api_key_unavailable', 'expired_during_research',
-        'outside_review_window', 'disabled', 'budget_halted'}
     for coverage in selected['coverage']:
         sport = coverage['sport']; board = reviews.get('sports', {}).get(sport, {})
         # Only NHL and MLB refresh in the afternoon; other sports' morning prices have expired.
@@ -54,7 +65,7 @@ def research_health(feeds, reviews, selected, now, refresh_results, kind='mornin
             pending_count=max(0, count-done), rejected_count=rejected, source_status=feed.get('status', 'unavailable'),
             refresh_status=refresh_results.get(sport, 'not_supplied'),
             available_at_publication=coverage['available'],
-            batch_statuses=board.get('batch_statuses', []))
+            batch_statuses=board.get('batch_statuses', []), research_unfinished=unfinished_research(board))
         # An explicitly empty, successfully refreshed market feed is not a failure.
         try:
             checked = stamp(feed.get('last_success_at') or feed.get('generated_at'))
@@ -77,7 +88,7 @@ def research_health(feeds, reviews, selected, now, refresh_results, kind='mornin
                 'budget_exhausted':'daily research allowance reached',
                 'budget_halted':'research spending paused'}.get(state,'research did not complete')
             issues.append(sport+': no completed assessments ('+reason+')')
-        elif failed_batches.intersection(board.get('batch_statuses', [])+[state]):
+        elif FAILED_BATCHES.intersection(board.get('batch_statuses', [])+[state]):
             issues.append(sport+': some assessments failed')
         if sport in OPTIONAL_SPORTS and len(issues) > before:
             notes.extend(issue+' (not counted against the edition)' for issue in issues[before:])
@@ -95,8 +106,14 @@ def research_health(feeds, reviews, selected, now, refresh_results, kind='mornin
 def publish_card(feeds,reviews,now,*,root=ROOT,kind='morning',refresh_results=None,afternoon=None):
     if kind not in FILES:raise ValueError('Unknown edition kind')
     merged=deepcopy(feeds);merged['Reviews']=reviews
+    # Morning sports whose research did not finish also get their best unreviewed bets,
+    # kept only if the edition ends incomplete; they are never card rows.
+    unfinished=[] if kind=='afternoon' else sorted(sport for sport,board in ((reviews or {}).get('sports') or {}).items()
+        if isinstance(board,dict) and unfinished_research(board))
+    request={'feeds':merged,'asof':iso(now),'afternoon':afternoon}
+    if unfinished:request['unreviewed_sports']=unfinished
     result=subprocess.run(['node',str(ROOT/'scripts/analyst_shortlist.cjs')],
-        input=json.dumps({'feeds':merged,'asof':iso(now),'afternoon':afternoon},allow_nan=False),
+        input=json.dumps(request,allow_nan=False),
         text=True,capture_output=True,check=True,timeout=30,cwd=ROOT)
     selected=json.loads(result.stdout)
     rows=selected['card']
@@ -109,6 +126,9 @@ def publish_card(feeds,reviews,now,*,root=ROOT,kind='morning',refresh_results=No
         research=health,
         status=('published' if rows else 'no_reviewed_candidates') if health['completed'] else 'research_incomplete',
         basis='Original reviewed forecasts and quotes at publication; no automatic intraday reassessment.')
+    if not health['completed'] and selected.get('unreviewed'):
+        # Labeled model-only bets for the owner email (scripts/morning_email.py); not the card.
+        card['unreviewed']=selected['unreviewed']
     if kind=='afternoon':
         morning=(afternoon or {}).get('morning_edition') or {}
         card.update(morning_edition_id=morning.get('edition_id'),price_check=selected.get('price_check',[]),

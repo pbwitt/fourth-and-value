@@ -295,35 +295,63 @@
   function ideaKey(r) {
     return JSON.stringify([r.sport,String(r.game_id),r.player||'',r.market_std||r.market,r.settlement_profile||'']);
   }
-  function shortlist(selected,now=Date.now()) {
-    const seen=new Set(),taken=new Set(),perSport={},perMarket={},perGame={};
-    const ordered=[...selected].sort((a,b)=>Number(b.human_decision==='select')-Number(a.human_decision==='select')||
-      cardTier(a)-cardTier(b)||confidenceRank(a)-confidenceRank(b)||(cardValue(b)??-Infinity)-(cardValue(a)??-Infinity)||
-      stamp(a.commence_time)-stamp(b.commence_time)||outcomeKey(a).localeCompare(outcomeKey(b)));
-    const eligible=ordered.filter(r=>{
-      const a=hasReview(r)&&r.review_matches_current!==false&&recent(r.qualitative_review.reviewed_at,now,3*HOUR)?assessment(r.qualitative_review):null;
-      return r.human_decision!=='pass'&&(r.human_decision==='select'||a?.verdict==='consider'&&!a.blocking_checks.length);
-    });
-    const marketOf=r=>r.sport+'|'+(r.market_std||r.market),gameOf=r=>r.sport+'|'+r.game_id;
+  const cardOrder=(a,b)=>Number(b.human_decision==='select')-Number(a.human_decision==='select')||
+    cardTier(a)-cardTier(b)||confidenceRank(a)-confidenceRank(b)||(cardValue(b)??-Infinity)-(cardValue(a)??-Infinity)||
+    stamp(a.commence_time)-stamp(b.commence_time)||outcomeKey(a).localeCompare(outcomeKey(b));
+  // Takes `eligible` (already in card order) under the card's limit and caps, counting
+  // `seed` rows as already on the card. Each sport's best bet is taken first, then the rest.
+  function capped(eligible,seed=[]) {
+    const seen=new Set(),per={sport:{},market:{},game:{}},taken=new Set();
+    const groups=r=>({sport:r.sport,market:r.sport+'|'+(r.market_std||r.market),game:r.sport+'|'+r.game_id});
+    // One player's props in one game share the same minutes and role, and some are
+    // the same event (an assist is a point; one hit is one total base at 0.5), so the
+    // card takes the best one. Display consolidation never overwrites a forecast.
+    const ideas=r=>[ideaKey(r),...(r.player?[JSON.stringify([r.sport,String(r.game_id),r.player])]:[])];
+    let count=0;
+    const add=r=>{ideas(r).forEach(v=>seen.add(v));for(const [k,v] of Object.entries(groups(r)))per[k][v]=(per[k][v]||0)+1;count++;};
+    seed.forEach(add);
     function take(r) {
-      if(taken.size>=SHORTLIST_LIMIT||taken.has(r))return false;
-      if((perSport[r.sport]||0)>=CARD_CAPS.sport||(perMarket[marketOf(r)]||0)>=CARD_CAPS.market||
-        (perGame[gameOf(r)]||0)>=CARD_CAPS.game)return false;
-      const ideas=[ideaKey(r)];
-      // One player's props in one game share the same minutes and role, and some are
-      // the same event (an assist is a point; one hit is one total base at 0.5), so the
-      // card takes the best one. Display consolidation never overwrites a forecast.
-      if(r.player)ideas.push(JSON.stringify([r.sport,String(r.game_id),r.player]));
-      if(ideas.some(v=>seen.has(v)))return false;
-      ideas.forEach(v=>seen.add(v));taken.add(r);
-      perSport[r.sport]=(perSport[r.sport]||0)+1;perMarket[marketOf(r)]=(perMarket[marketOf(r)]||0)+1;
-      perGame[gameOf(r)]=(perGame[gameOf(r)]||0)+1;
+      if(count>=SHORTLIST_LIMIT||taken.has(r))return false;
+      if(Object.entries(groups(r)).some(([k,v])=>(per[k][v]||0)>=CARD_CAPS[k]))return false;
+      if(ideas(r).some(v=>seen.has(v)))return false;
+      add(r);taken.add(r);
       return true;
     }
     for(const sport of [...new Set(eligible.map(r=>r.sport))])eligible.filter(r=>r.sport===sport).some(take);
     for(const r of eligible)take(r);
-    const card=eligible.filter(r=>taken.has(r));
+    return eligible.filter(r=>taken.has(r));
+  }
+  function shortlist(selected,now=Date.now()) {
+    const eligible=[...selected].sort(cardOrder).filter(r=>{
+      const a=hasReview(r)&&r.review_matches_current!==false&&recent(r.qualitative_review.reviewed_at,now,3*HOUR)?assessment(r.qualitative_review):null;
+      return r.human_decision!=='pass'&&(r.human_decision==='select'||a?.verdict==='consider'&&!a.blocking_checks.length);
+    });
+    const card=capped(eligible);
     return card.map(r=>({...r,card_rank_score:cardValue(r),card_related_candidates:card.filter(q=>q.sport===r.sport&&q.game_id===r.game_id).length-1}));
+  }
+  // When morning research does not finish, the owner email adds the model's best bets in
+  // the sports research did not finish, labeled unreviewed. They never become card rows:
+  // the edition keeps them in a separate `unreviewed` list. Card order, caps and limit
+  // apply, counted together with the reviewed picks. Only offers with no assessment at
+  // all, a healthy forecast and a blend between the floor and the 30% research tier
+  // qualify; wait, pass, stale or analyst-decided offers never do.
+  function unreviewedShortlist(selected,card,sports,now=Date.now()) {
+    const eligible=[...selected].sort(cardOrder).filter(r=>sports.includes(r.sport)&&!r.qualitative_review&&!hasReview(r)&&
+      !['pass','select','watch'].includes(r.human_decision)&&cardTier(r)===1&&r.blend?.status==='qualifies'&&
+      finite(r.blend.ev)&&r.blend.ev<=BLEND.maxEV&&priced(r)&&stamp(r.commence_time)>now);
+    const picks=capped(eligible,card);
+    return picks.map(r=>({...r,unreviewed:true,card_rank_score:cardValue(r)}));
+  }
+  // An incomplete edition's unreviewed picks, by their emailed position (invalid entries
+  // stay as null so a later entry keeps its number). Today's edition only.
+  function editionUnreviewed(edition,now=Date.now()) {
+    const at=stamp(edition?.published_at);
+    if(edition?.schema_version!==1||!['morning','test'].includes(edition.kind)||edition.status!=='research_incomplete'||
+      !Number.isFinite(at)||at>now||edition.decision_date!==day(at)||edition.decision_date!==day(now)||
+      !Array.isArray(edition.unreviewed)||edition.unreviewed.length>SHORTLIST_LIMIT)return [];
+    return edition.unreviewed.map(r=>r&&r.unreviewed===true&&priced(r)&&Number.isFinite(stamp(r.commence_time))&&
+      day(stamp(r.commence_time))===edition.decision_date&&stamp(r.quoted_at)<=at&&stamp(r.commence_time)>at?
+      {...r,card_snapshot_at:edition.published_at,card_edition:edition.kind}:null);
   }
   function rankTier(r) {
     const a=hasReview(r)&&r.review_matches_current!==false?assessment(r.qualitative_review):null;
@@ -721,18 +749,21 @@
       })().catch(error=>{trackingReady=null;throw error;});
       await trackingReady;
     }
-    root.addEventListener('click',event=>{
-      const button=event.target.closest('[data-track-pick]');if(!button)return;
-      const row=current[Number(button.dataset.trackPick)];if(!row)return;
+    function openTracker(row) {
       const itemKey=key(row);
-      if(![...currentEditionRows(feeds.Card),...currentEditionRows(feeds.Afternoon),...collect(feeds,Date.now()).selected].some(r=>key(r)===itemKey)){render();return;}
+      if(![...currentEditionRows(feeds.Card),...currentEditionRows(feeds.Afternoon),...editionUnreviewed(feeds.Card).filter(Boolean),
+        ...collect(feeds,Date.now()).selected].some(r=>key(r)===itemKey)){render();return;}
       draft=tickets.get(itemKey)||{id:crypto.randomUUID(),row:{...row},saved:false};tickets.set(itemKey,draft);
       form.reset();$('track-save').disabled=!!draft.saved;$('track-feedback').textContent='';$('track-signin').hidden=true;
       $('track-bet-description').textContent=`${row.sport} · ${row.game} · ${betLabel(row)} · ${row.book_label||row.book}`;
       $('track-quote').textContent=`${row.card_snapshot_at?'Historical edition quote':'Saved quote'}: ${odds(row.price)} at ${time(row.quoted_at)}. Enter the price of the bet you actually placed.`;
-      $('track-review').textContent=`Review status: ${displayReview(row)}.`;
+      $('track-review').textContent=row.unreviewed?'Review status: unreviewed model pick (morning research did not finish).':`Review status: ${displayReview(row)}.`;
       $('track-grading').textContent='Bet Tracker settles this bet automatically from the final box score, usually a few hours after the game ends.';
       $('track-odds').value=row.price;dialog.showModal();$('track-stake').focus();
+    }
+    root.addEventListener('click',event=>{
+      const button=event.target.closest('[data-track-pick]');if(!button)return;
+      const row=current[Number(button.dataset.trackPick)];if(row)openTracker(row);
     });
     $('track-cancel').addEventListener('click',()=>{if(!saving)dialog.close();});
     dialog.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
@@ -773,6 +804,13 @@
       if(!edition)return;
       history.replaceState(null,'',location.pathname+location.hash);
       const pick=Number(params.get('pick')),stake=Number(params.get('stake'));
+      // An unreviewed pick (incomplete edition) has no table row: open its stored quote.
+      if(params.has('unreviewed')) {
+        const row=feeds.Card?.edition_id===edition?editionUnreviewed(feeds.Card)[Number(params.get('unreviewed'))]:null;
+        if(row)openTracker(row);
+        if(dialog.open&&Number.isFinite(stake)&&stake>0)$('track-stake').value=stake.toFixed(2);
+        return;
+      }
       const morning=currentEditionRows(feeds.Card),later=feeds.Afternoon?.edition_id===edition;
       if(!Number.isInteger(pick)||!(later?currentEditionRows(feeds.Afternoon):feeds.Card?.edition_id===edition?morning:[])[pick])return;
       const target=later?`#afternoon-picks-rows [data-track-pick="${morning.length+pick}"]`:`#daily-picks-rows [data-track-pick="${pick}"]`;
@@ -818,6 +856,6 @@
       `<p class="muted"><strong>The case against:</strong> ${esc(r.qualitative_review.countercase)}</p>`+
       `<p class="meta">${started?'<strong>Game started · historical assessment.</strong> ':''}Original price and analysis from the ${esc(shortTime(r.card_snapshot_at))} edition.${started?'':' Confirm the current line before deciding.'}</p>${links}`;
   }
-  if(typeof module==='object'&&module.exports)module.exports={SPORTS,unpackContexts,bookOptions,collect,shortlist,editionRows,currentEditionRows,priceCheck,pinnacleIndex,pinnacleFor,pinnacleHTML,leadKey,rowKey:key,ideaKey,SHORTLIST_LIMIT,CARD_CAPS,BLEND,blend,forecastHealth,outcomeKey,rowHTML,day,ticketData,reviewKey,reviewBetKey,summaryHTML,comparison,researchStatus,featuredPick,featuredHTML,boardOrder,boardBlendHTML};
+  if(typeof module==='object'&&module.exports)module.exports={SPORTS,unpackContexts,bookOptions,collect,shortlist,unreviewedShortlist,editionUnreviewed,editionRows,currentEditionRows,priceCheck,pinnacleIndex,pinnacleFor,pinnacleHTML,leadKey,rowKey:key,ideaKey,SHORTLIST_LIMIT,CARD_CAPS,BLEND,blend,forecastHealth,outcomeKey,rowHTML,day,ticketData,reviewKey,reviewBetKey,summaryHTML,comparison,researchStatus,featuredPick,featuredHTML,boardOrder,boardBlendHTML};
   else {global.FVPicks={featuredPick,featuredHTML,blend,boardOrder,boardBlendHTML};mount();}
 })(typeof window==='undefined'?globalThis:window);
