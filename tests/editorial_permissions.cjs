@@ -22,13 +22,19 @@ const {PGlite}=require(mod),{pgcrypto}=require(mod+(path.isAbsolute(mod)?'/dist/
  const reader='11111111-1111-1111-1111-111111111111',other='22222222-2222-2222-2222-222222222222',owner='33333333-3333-3333-3333-333333333333';
  async function as(role,id,editor=false){await db.exec('reset role');await db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({role,sub:id,app_metadata:{fv_editor:editor}})]);await db.exec('set role '+role);}
  async function rejected(sql,params=[]){let failed=false;try{await db.query(sql,params);}catch{failed=true;}assert.ok(failed,'Expected rejection: '+sql);}
+ // Reader suggestions closed November 20, 2026 (close_reader_suggestions.sql): only
+ // editors insert, so a signed-in reader cannot submit through the API.
  await as('authenticated',reader);
- const row=(await db.query("insert into public.editorial_ideas(idea) values ('A reader angle') returning *")).rows[0];
- assert.equal(row.requires_review,true);assert.equal(row.status,'submitted');assert.equal(row.approved_by,null);
+ await rejected("insert into public.editorial_ideas(idea) values ('A reader angle')");
  await rejected("insert into public.editorial_ideas(idea,title) values ('Bypass','Fake published title')");
  await rejected("insert into public.editorial_ideas(user_id,idea) values ($1,'Impersonate editor')",[owner]);
- await db.query("insert into public.editorial_ideas(idea,created_at) values ('Second',now()-interval '10 days'),('Third',now()-interval '10 days')");
- await rejected("insert into public.editorial_ideas(idea) values ('Fourth')");
+ // Submissions made before the closure keep their review requirement and privacy.
+ await as('service_role',null);
+ const row=(await db.query("insert into public.editorial_ideas(user_id,idea) values ($1,'A reader angle') returning *",[reader])).rows[0];
+ assert.equal(row.requires_review,true);assert.equal(row.status,'submitted');assert.equal(row.approved_by,null);
+ await db.query("insert into public.editorial_ideas(user_id,idea) values ($1,'Second'),($1,'Third')",[reader]);
+ await as('authenticated',reader);
+ assert.equal((await db.query('select id from public.editorial_ideas')).rows.length,3);
  assert.equal((await db.query("update public.editorial_ideas set status='approved' where id=$1 returning id",[row.id])).rows.length,0);
  await as('authenticated',other);
  assert.equal((await db.query('select id from public.editorial_ideas')).rows.length,0);
@@ -87,5 +93,5 @@ const {PGlite}=require(mod),{pgcrypto}=require(mod+(path.isAbsolute(mod)?'/dist/
  await db.query("update public.editorial_ideas set status='publishing' where id=$1",[row.id]);
  await db.query("update public.editorial_ideas set status='published',published_url='/article' where id=$1",[row.id]);
  assert.equal((await db.query('select status from public.editorial_ideas where id=$1',[row.id])).rows[0].status,'published');
- await db.close();console.log('PostgreSQL permission checks passed: private intake, rate limit, research acceptance, approval, invalidation and publication.');
+ await db.close();console.log('PostgreSQL permission checks passed: editor-only intake, private reader submissions, research acceptance, approval, invalidation and publication.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
