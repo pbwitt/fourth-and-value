@@ -1,6 +1,6 @@
 # NBA entry timing: earlier prices against the final pregame price
 
-Model `nba-v1.0`, generated Sat, Dec 5, 2026, 6:53 AM EST. 312 games tipped; 90 had props in a day-before snapshot and 294 in a game-morning snapshot.
+Model `nba-v1.0`, generated Sat, Dec 5, 2026, 5:08 PM EST. 312 games tipped; 90 had props in a day-before snapshot and 294 in a game-morning snapshot.
 
 Bets are the offers that pass the card's rule at that time. Closing value compares the entry price with the no-vig chance in the last snapshot before tipoff; positive means the early price beat where the market settled. Early-price advantage is the same comparison against the best price still available at the close.
 

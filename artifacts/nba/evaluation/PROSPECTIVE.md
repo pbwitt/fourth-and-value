@@ -1,6 +1,6 @@
 # NBA v1 shadow model: prospective grading
 
-Model `nba-v1.0`, generated Sat, Dec 5, 2026, 6:51 AM EST. 312 of 312 tipped games graded through Dec 4; 29652 main-line and 62156 alternate-line forecasts.
+Model `nba-v1.0`, generated Sat, Dec 5, 2026, 5:06 PM EST. 312 of 312 tipped games graded through Dec 4; 29652 main-line and 62156 alternate-line forecasts.
 
 Log loss is lower-is-better; negative differences favor the model or blend. Movement is in probability points toward the model's earlier lean (positive means the market came to the model). The card pool is every offer that would have passed the NHL card's price rule, before research review and card caps.
 
@@ -19,7 +19,7 @@ Log loss is lower-is-better; negative differences favor the model or blend. Move
 | Points + rebounds + assists | 312 | +0.013 (+0.006 to +0.020) | -0.000 (-0.001 to +0.000) | +0.93 (+0.77 to +1.07) | 171-199-0, -20.58u | not supported |
 | Rebounds | 312 | +0.012 (+0.006 to +0.018) | -0.000 (-0.001 to +0.000) | +1.03 (+0.90 to +1.17) | 231-257-0, -8.54u | not supported |
 | Rebounds + assists | 312 | +0.017 (+0.008 to +0.024) | -0.000 (-0.001 to +0.001) | +1.00 (+0.84 to +1.16) | 170-185-0, -10.27u | not supported |
-| Steals | 256 | +0.000 (-0.009 to +0.009) | -0.001 (-0.002 to -0.000) | +0.42 (+0.19 to +0.68) | 5-3-0, +2.43u | supported |
+| Steals | 256 | -0.000 (-0.009 to +0.009) | -0.001 (-0.002 to -0.000) | +0.42 (+0.19 to +0.68) | 5-3-0, +2.43u | supported |
 | Threes made | 312 | +0.011 (+0.006 to +0.016) | +0.000 (-0.000 to +0.001) | +0.54 (+0.43 to +0.65) | 177-251-0, -8.71u | not supported |
 
 **Card pool by source.** *Price*: one book is far enough off the other books that the consensus alone clears the floor (no model needed). *Model*: the value rests on the model disagreeing with the market.
