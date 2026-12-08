@@ -1,12 +1,12 @@
 # NBA entry timing: earlier prices against the final pregame price
 
-Model `nba-v1.0`, generated Mon, Dec 7, 2026, 5:08 PM EST. 321 games tipped; 99 had props in a day-before snapshot and 302 in a game-morning snapshot.
+Model `nba-v1.0`, generated Tue, Dec 8, 2026, 6:52 AM EST. 325 games tipped; 99 had props in a day-before snapshot and 306 in a game-morning snapshot.
 
 Bets are the offers that pass the card's rule at that time. Closing value compares the entry price with the no-vig chance in the last snapshot before tipoff; positive means the early price beat where the market settled. Early-price advantage is the same comparison against the best price still available at the close.
 
 | Entry | Bets | Games | Same line at close | Closing value | Beat close | Moved toward bet (pts) | Early-price advantage | Line moved toward / away | Results at entry |
 |---|---|---|---|---|---|---|---|---|---|
 | Day before | 194 | 25 | 191 | -0.4% (-1.5 to +1.1) | 47% | +0.02 (-0.60 to +0.60) | +3.0% (+1.9 to +4.4) | 0 / 1 | 96-93-0, +8.19u |
-| Game morning (before noon ET) | 1796 | 269 | 1735 | +1.5% (+1.1 to +1.9) | 62% | +0.11 (-0.06 to +0.29) | +5.0% (+4.7 to +5.4) | 11 / 26 | 830-877-0, +40.60u |
+| Game morning (before noon ET) | 1840 | 273 | 1779 | +1.5% (+1.1 to +1.9) | 62% | +0.09 (-0.09 to +0.28) | +5.0% (+4.6 to +5.4) | 11 / 26 | 862-888-0, +63.51u |
 
 Caveats: the "close" is the last saved snapshot (6:45 a.m. or 5 p.m. ET), hours before tipoff, so this understates late moves either way. Day-before entries exist only when books post next-day props by the 5 p.m. refresh, which since opening week has been rare. Bets in one game are correlated; intervals resample whole games and appear from 10 games. Research only: nothing here selects, ranks or times a pick.
