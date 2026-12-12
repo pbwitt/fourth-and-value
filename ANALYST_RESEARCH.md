@@ -344,9 +344,8 @@ integration into the coordinated sports refresh remains future work.
 ### Owner morning email
 
 After `Verify this exact edition is live` passes, `scripts/morning_email.py` emails
-the owner today's finished morning edition (`published` or `no_reviewed_candidates`).
-An incomplete edition waits for the recovery start that finishes it, until the last
-one (see "Research that does not finish" below). Picks are
+the owner the day's first live morning edition right away, finished or not (from
+December 10, 2026; see "Send right away" below). Picks are
 grouped by sportsbook so each book's bets can be placed in one sitting (December 3,
 2026): a "By book" summary under the totals, then a heading per book with its pick
 count, total stake and first start. The book with the most picks comes first, then the
@@ -423,12 +422,8 @@ review stays the card's gate and failures no longer cost the email:
   `unreviewed: true`, in the immutable archive. They are never `rows`; Today's Picks,
   the home page, the afternoon price check, closing-price registration and recaps read
   `rows` only and are unchanged.
-- The email sends an incomplete morning edition only when it runs at or after
-  `incomplete_after_et` (`config/morning_email.json`, 08:35, the last recovery start), so
-  the 7:35 and 8:05 starts still get to finish research. Earlier starts report
-  `awaiting_recovery`. Its Resend key is `morning-card-incomplete-<date>`, so a later start
-  that also ends incomplete sends nothing more; a start that finishes research still sends
-  that finished edition under its own key. The afternoon email is unchanged.
+- Until December 10, 2026 the email held an incomplete morning edition until the last
+  recovery start (08:35). It now goes out at once; see "Send right away" below.
 - The email opens with an amber "Research incomplete" banner listing the edition's
   `research.issues`. Unreviewed picks are grouped by book with the reviewed ones (after
   them within a book), numbered `U1`, `U2`..., marked "Unreviewed" with an amber border
@@ -436,6 +431,36 @@ review stays the card's gate and failures no longer cost the email:
   usual rule. Their "I placed this" link (`?edition=&unreviewed=&stake=`) opens Track bet
   from the stored quote (`editionUnreviewed`), since they have no table row.
 - The workflow still fails visibly for an incomplete edition.
+
+**Send right away, update only for added picks (from December 10, 2026).** The owner
+opens the card from the email's link, so holding an incomplete edition until 8:35 cost
+an hour on mornings when the retries could not change anything (December 10: NHL's
+history download failed and the daily allowance was spent).
+
+- Every morning start that reaches the email step first sends the full email under the
+  Resend key `morning-card-<date>`, finished or `research_incomplete`. The first edition
+  to go live sends it; a recovery start that re-verifies the same edition replays the
+  same payload, which Resend answers without sending.
+- A later start that published a new edition gets 409 on that key (it carried an earlier
+  edition, a different payload). It then reads the same day's earlier `kind: morning`
+  editions from `docs/briefing/cards/` and compares bets by sport, game, market, player,
+  side and line, so the same bet at another book or price is not new. If the new edition
+  carries bets none of them did (card rows, plus unreviewed picks when incomplete), it
+  sends a short update under `morning-card-update-<edition>` with only those picks
+  (keeping their card numbers) and a line naming earlier picks it no longer carries.
+  Otherwise it sends nothing (`no_new_picks`). If the first email never went out, the
+  day key is still unused, so the later start sends the full card instead.
+- Every morning email flags research problems in an amber box: `research.issues` ("What
+  did not finish"), the card's `research.notes`, and sports whose research stopped short
+  after some reviews (`budget_exhausted` or `review_limit_reached` with reviews done and
+  candidates pending, which does not make an edition incomplete). A finished edition with
+  only such flags gets a "Heads up" box and keeps its usual subject. An incomplete edition
+  published before `last_start_et` (`config/morning_email.json`, 08:35) says retries
+  continue and that an update follows only if one adds picks.
+- Unreviewed picks can now reach the owner before a retry could review them; they keep
+  their label and half stake. An update is not sent when a retry reviews or drops one
+  without adding a pick.
+- The afternoon email is unchanged: it waits for a finished afternoon edition.
 
 **No morning email, November 28 to December 3, 2026.** `nfl_data_py` 0.3.3's
 `import_schedules` reads a fixed copy of nflverse's `games.csv` on habitatring.com,

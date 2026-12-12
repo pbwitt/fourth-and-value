@@ -110,7 +110,8 @@ jobs:
         env:
           EXPECTED_EDITION: ${{ steps.research.outputs.edition_id }}
         run: python scripts/morning_operations.py --verify-live "$EXPECTED_EDITION"
-      # Once per edition (Resend idempotency key); recovery starts re-verify and skip it.
+      # One full email a day from the first live edition, finished or not, then an update
+      # only when a later edition adds picks (Resend idempotency keys; scripts/morning_email.py).
       # Honors the owner's unsubscribe (public.email_subscriptions); without the Resend
       # settings it reports that and sends nothing.
       - name: Email the owner today's card

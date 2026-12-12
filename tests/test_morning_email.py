@@ -1,5 +1,6 @@
-"""The owner's morning email: one per finished edition, exact card prices, Eastern times,
-and an unsubscribe that always holds."""
+"""The owner's morning email: one a day as soon as the first edition is live, a short
+update only when a later edition adds picks, exact card prices, Eastern times, flagged
+research problems, and an unsubscribe that always holds."""
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -174,10 +175,11 @@ class MorningEmailTests(unittest.TestCase):
         self.assertTrue(test['subject'].startswith('[Test] '))
         self.assertIn('Test send of the Sun, Oct 18 card.', test['html'])
 
-    def test_only_todays_finished_morning_edition_is_sent(self):
+    def test_only_todays_morning_edition_is_sent(self):
         self.assertIsNone(email.skip_reason(card(), NOW))
         self.assertIsNone(email.skip_reason(card(rows=[], status='no_reviewed_candidates'), NOW))
-        self.assertEqual(email.skip_reason(card(status='research_incomplete'), NOW), 'edition_not_final')
+        self.assertIsNone(email.skip_reason(card(status='research_incomplete'), NOW), 'incomplete mornings go out right away')
+        self.assertEqual(email.skip_reason(card(status='draft'), NOW), 'edition_not_final')
         self.assertEqual(email.skip_reason(card(kind='test'), NOW), 'not_a_morning_edition')
         self.assertEqual(email.skip_reason(card(decision_date='2026-10-17'), NOW), 'not_today')
         self.assertEqual(email.skip_reason(card(), NOW, expected='edition-b'), 'edition_mismatch')
@@ -186,29 +188,32 @@ class MorningEmailTests(unittest.TestCase):
         late = datetime(2026, 10, 19, 3, 25, tzinfo=timezone.utc)
         self.assertIsNone(email.skip_reason(card(), late))
 
-    def test_incomplete_research_is_sent_from_the_last_recovery_start_with_labeled_unreviewed_picks(self):
-        last = '08:35'
-        early, at, later = (datetime(2026, 10, 18, h, m, tzinfo=timezone.utc) for h, m in ((12, 34), (12, 35), (15, 0)))
+    def test_incomplete_research_is_sent_right_away_with_labeled_unreviewed_picks(self):
+        early, last = (datetime(2026, 10, 18, h, m, tzinfo=timezone.utc) for h, m in ((11, 30), (12, 55)))
         issues = ['NFL: refresh failed or did not finish', 'NHL: no completed assessments (daily research allowance reached)']
         extra = [row(player='Model One', book='fanduel', book_label='FanDuel', price=-110, game_id='g9', exposure_group='NHL:g9',
                      qualitative_review=None, unreviewed=True),
                  row(player='Model Two', price=150, qualitative_review=None, unreviewed=True)]
         broken = card(status='research_incomplete', research=dict(issues=issues), unreviewed=extra)
-        # 8:34 a.m. EDT is before the last start; 8:35 sends. Afternoon and unset cutoffs never send it.
-        self.assertEqual(email.skip_reason(broken, early, incomplete_after=last), 'awaiting_recovery')
-        self.assertIsNone(email.skip_reason(broken, at, incomplete_after=last))
-        self.assertIsNone(email.skip_reason(broken, later, expected='edition-a', incomplete_after=last))
-        self.assertEqual(email.skip_reason(broken, at), 'edition_not_final')
-        self.assertEqual(email.skip_reason(dict(broken, decision_date='2026-10-17'), at, incomplete_after=last), 'not_today')
-        self.assertEqual(email.skip_reason(dict(broken, kind='afternoon'), at, kind='afternoon', incomplete_after=last), 'edition_not_final')
-        self.assertEqual(CONFIG['incomplete_after_et'], last)
+        # Sent from the first start that publishes it; the afternoon still waits for a finished edition.
+        self.assertIsNone(email.skip_reason(broken, early))
+        self.assertIsNone(email.skip_reason(broken, last, expected='edition-a'))
+        self.assertEqual(email.skip_reason(dict(broken, decision_date='2026-10-17'), early), 'not_today')
+        self.assertEqual(email.skip_reason(dict(broken, kind='afternoon'), early, kind='afternoon'), 'edition_not_final')
+        self.assertEqual(CONFIG['last_start_et'], '08:35')
         mail = email.message(broken, CONFIG, UNSUBSCRIBE)
         text, html = mail['text'], mail['html']
         self.assertEqual(mail['subject'], 'Morning Card · Sun, Oct 18 · 1 pick + 2 unreviewed · research incomplete')
         self.assertIn('RESEARCH INCOMPLETE', text)
+        self.assertIn('Research did not finish, so these are the picks that were ready when the card published.', text)
         self.assertIn("Unreviewed picks are the model's best bets in NHL, where research did not finish", text)
         self.assertIn('What did not finish: NFL: refresh failed or did not finish; NHL: no completed assessments '
                       '(daily research allowance reached).', text)
+        # Published at 7:19 a.m. EDT, before the last start: the email says retries continue.
+        self.assertIn('Morning retries keep working on it until the 8:35 a.m. start. '
+                      'If one adds picks, you will get a short update email.', text)
+        last_start = email.message(dict(broken, published_at='2026-10-18T12:52:00Z'), CONFIG, UNSUBSCRIBE)['text']
+        self.assertNotIn('Morning retries', last_start, 'the last start promises no more retries')
         self.assertIn('U1. UNREVIEWED · Model One Over 0.5 assists', text)
         self.assertIn('Unreviewed model pick: no news, injury or price review', text)
         # Half the usual stake: -110 risks $2.50, not $5; +150 risks $1.50, not $3.50.
@@ -229,23 +234,96 @@ class MorningEmailTests(unittest.TestCase):
         empty = email.message(card(status='research_incomplete', rows=[], research=dict(issues=issues)), CONFIG, UNSUBSCRIBE)
         self.assertEqual(empty['subject'], 'Morning Card · Sun, Oct 18 · Research incomplete, no picks')
         self.assertIn('No pick passed research. No unreviewed model picks were available.', empty['text'])
-        # One incomplete email per day, whichever later incomplete edition the last start publishes.
+
+    def test_finished_editions_flag_research_that_stopped_short(self):
+        research = dict(issues=[], notes=['NBA: current feed unavailable or expired (not counted against the edition)'],
+                        sports=dict(NBA=dict(review_status='budget_exhausted', candidate_count=151, reviewed_count=24, pending_count=127),
+                                    NFL=dict(review_status='completed', candidate_count=2, reviewed_count=2, pending_count=0),
+                                    NHL=dict(review_status='review_limit_reached', candidate_count=40, reviewed_count=36, pending_count=4),
+                                    MLB=dict(review_status='budget_exhausted', candidate_count=5, reviewed_count=0, pending_count=5)))
+        self.assertEqual(email.flags(card(research=research)), ([], [
+            'NBA: current feed unavailable or expired (not counted against the edition)',
+            'NBA: the daily research allowance ran out after 24 of 151 candidates; the other 127 were not reviewed',
+            'NHL: the per-run review limit was reached after 36 of 40 candidates; the other 4 were not reviewed']),
+            'a sport with no reviews at all is already an issue or note on the card')
+        mail = email.message(card(research=research), CONFIG, UNSUBSCRIBE)
+        self.assertEqual(mail['subject'], 'Morning Card · Sun, Oct 18 · 1 pick', 'a finished card keeps its usual subject')
+        self.assertIn('HEADS UP\nNBA: current feed unavailable or expired (not counted against the edition).\n'
+                      'NBA: the daily research allowance ran out after 24 of 151 candidates; the other 127 were not reviewed.', mail['text'])
+        self.assertEqual(mail['html'].count('>Heads up</p>'), 1)
+        clean = email.message(card(research=dict(issues=[], notes=[], sports=dict(NFL=research['sports']['NFL']))), CONFIG, UNSUBSCRIBE)
+        self.assertNotIn('HEADS UP', clean['text'])
+        self.assertNotIn('Heads up', clean['html'])
+
+    def test_one_email_a_day_then_an_update_only_when_a_later_edition_adds_picks(self):
+        first = card(status='research_incomplete', research=dict(issues=['NHL: refresh failed or did not finish']),
+                     rows=[row(), row(player='Kirill Kaprizov', sport='NHL', market='player_points', market_label='Points')])
+        added = row(player='Matt Boldy', game_id='g2', exposure_group='NHL:g2', book='fanduel', book_label='FanDuel', price=-110)
+        same_bet_new_book = row(book='fanduel', book_label='FanDuel', price=300)
+        later = card(edition_id='edition-b', published_at='2026-10-18T11:52:00Z', rows=[same_bet_new_book, added])
+        at, after = datetime(2026, 10, 18, 11, 31, tzinfo=timezone.utc), datetime(2026, 10, 18, 12, 1, tzinfo=timezone.utc)
+        update = email.changes(later, [first])
+        self.assertEqual(update['new'], {email.bet_key(added)}, 'the same bet at another book or price is not new')
+        self.assertEqual(update['dropped'], ['Kirill Kaprizov Over 0.5 points'])
         with TemporaryDirectory() as td:
-            path = Path(td) / 'card.json'
+            cards, path = Path(td) / 'cards', Path(td) / 'morning-card.json'
+            cards.mkdir()
+            post, http = Mock(), Mock()
+            http.get.return_value = response(200, [{'token': TOKEN, 'subscribed': True}])
+            go = lambda edition, now: email.run(now, card_path=path, env=ENV, post=post, http=http, expected=edition)
+
+            def publish(c):
+                (cards / f"{c['decision_date']}-{c['edition_id']}.json").write_text(json.dumps(c))
+                path.write_text(json.dumps(c))
+            # 7:31 a.m.: the first edition goes out at once, incomplete, under the day's key.
+            publish(first)
+            post.return_value = response(200)
+            self.assertEqual(go('edition-a', at), 'sent')
+            self.assertEqual(post.call_args.kwargs['headers']['Idempotency-Key'], 'morning-card-2026-10-18')
+            self.assertIn('research incomplete', post.call_args.kwargs['json']['subject'])
+            # 8:01 a.m.: a later edition adds a pick. The day's key answers 409 (it carried the
+            # first edition), so only the new pick goes out, once, under the edition's update key.
+            publish(later)
+            post.reset_mock()
+            post.side_effect = lambda url, headers, **kw: response(409 if headers['Idempotency-Key'] == 'morning-card-2026-10-18' else 200)
+            self.assertEqual(go('edition-b', after), 'update_sent')
+            self.assertEqual([c.kwargs['headers']['Idempotency-Key'] for c in post.call_args_list],
+                             ['morning-card-2026-10-18', 'morning-card-update-edition-b'])
+            sent = post.call_args.kwargs['json']
+            self.assertEqual(sent['subject'], 'Morning Card update · Sun, Oct 18 · 1 new pick')
+            self.assertIn('2. Matt Boldy Over 0.5 assists', sent['text'], 'the card number is kept')
+            self.assertNotIn('Sean Monahan Over 0.5 assists\n', sent['text'], 'picks already emailed are not repeated')
+            self.assertIn('No longer on the card since your earlier email: Kirill Kaprizov Over 0.5 points.', sent['text'])
+            self.assertIn('edition=edition-b&pick=1&stake=5.00', sent['text'])
+            self.assertIn("Update to today&#x27;s card", sent['html'])
+            self.assertIn('MORNING CARD UPDATE', sent['text'])
+            # 8:35 a.m.: an edition with nothing new sends nothing more.
+            quiet = dict(later, edition_id='edition-c', published_at='2026-10-18T12:52:00Z')
+            publish(quiet)
+            post.reset_mock()
+            self.assertEqual(go('edition-c', after), 'no_new_picks')
+            self.assertEqual(post.call_count, 1, 'only the day key was tried')
+        # If the first edition's email never went out, a later start sends the full card instead.
+        with TemporaryDirectory() as td:
+            cards, path = Path(td) / 'cards', Path(td) / 'morning-card.json'
+            cards.mkdir()
+            for c in (first, later):
+                (cards / f"{c['decision_date']}-{c['edition_id']}.json").write_text(json.dumps(c))
+            path.write_text(json.dumps(later))
             post, http = Mock(return_value=response(200)), Mock()
             http.get.return_value = response(200, [{'token': TOKEN, 'subscribed': True}])
-            path.write_text(json.dumps(broken))
-            self.assertEqual(email.run(early, card_path=path, env=ENV, post=post, http=http, expected='edition-a'), 'awaiting_recovery')
-            post.assert_not_called()
-            self.assertEqual(email.run(at, card_path=path, env=ENV, post=post, http=http, expected='edition-a'), 'sent')
-            self.assertEqual(post.call_args.kwargs['headers']['Idempotency-Key'], 'morning-card-incomplete-2026-10-18')
-            path.write_text(json.dumps(dict(broken, edition_id='edition-b')))
-            email.run(later, card_path=path, env=ENV, post=post, http=http, expected='edition-b')
-            self.assertEqual(post.call_args.kwargs['headers']['Idempotency-Key'], 'morning-card-incomplete-2026-10-18')
-            path.write_text(json.dumps(card(edition_id='edition-c')))
-            email.run(later, card_path=path, env=ENV, post=post, http=http, expected='edition-c')
-            self.assertEqual(post.call_args.kwargs['headers']['Idempotency-Key'], 'morning-card-edition-c',
-                             'a start that finishes research still sends the finished card')
+            self.assertEqual(email.run(after, card_path=path, env=ENV, post=post, http=http, expected='edition-b'), 'sent')
+            self.assertEqual(post.call_count, 1)
+            self.assertEqual(post.call_args.kwargs['json']['subject'], 'Morning Card · Sun, Oct 18 · 2 picks')
+        # Unreadable archive files and other days' or kinds' editions are ignored.
+        with TemporaryDirectory() as td:
+            cards = Path(td)
+            (cards / '2026-10-18-broken.json').write_text('{')
+            (cards / '2026-10-18-test.json').write_text(json.dumps(dict(first, kind='test', edition_id='t')))
+            (cards / '2026-10-18-after.json').write_text(json.dumps(dict(first, edition_id='z', published_at='2026-10-18T13:00:00Z')))
+            (cards / '2026-10-17-old.json').write_text(json.dumps(dict(first, decision_date='2026-10-17', edition_id='o')))
+            (cards / '2026-10-18-edition-a.json').write_text(json.dumps(first))
+            self.assertEqual([c['edition_id'] for c in email.earlier_editions(later, cards)], ['edition-a'])
 
     def test_subscription_row_is_read_or_created_with_the_service_role(self):
         http = Mock()
@@ -301,7 +379,7 @@ class MorningEmailTests(unittest.TestCase):
             http.get.assert_not_called()
             self.assertEqual(go(expected='edition-a'), 'sent')
             sent = post.call_args.kwargs
-            self.assertEqual(sent['headers']['Idempotency-Key'], 'morning-card-edition-a')
+            self.assertEqual(sent['headers']['Idempotency-Key'], 'morning-card-2026-10-18', 'one full morning email a day')
             self.assertIn(UNSUBSCRIBE, sent['json']['text'])
             # Unsubscribed, or a row that cannot be read: nothing is sent.
             calls = post.call_count
