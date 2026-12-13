@@ -10,7 +10,7 @@ import numpy as np
 
 from nba.pipeline import normal_name
 from . import VERSION, FEATURE_SCHEMA
-from .data import ROOT, load, stamp, iso, digest, write_json, history_day, observed_history
+from .data import ROOT, ReportUnavailable, load, stamp, iso, digest, write_json, history_day, observed_history
 from .features import history_at, forecast_ledger, weighted, matchup as opponent_fields
 from .models import outcome, game_outcome, median
 from .pricing import compare, price, signal
@@ -267,8 +267,10 @@ def enrich(state,now,offline_inputs=None,goalie_inputs=None):
                 state['goalie_projections']=None
                 state['goalie_error']=f'Goalie projections unavailable ({type(error).__name__})'
     except Exception as error:
-        # No exception URL or credentials; no stale model fallback.
-        state['model_error']=f'Independent model unavailable ({type(error).__name__})'
+        # No exception URL or credentials; no stale model fallback. A ReportUnavailable
+        # message is built without either, so its HTTP status or error type is kept.
+        reason=str(error) if isinstance(error,ReportUnavailable) else type(error).__name__
+        state['model_error']=f'Independent model unavailable ({reason})'
         state['model_distribution']=None
         state['model_status']=state['model_error']
         for row in state['rows']:
