@@ -14,6 +14,18 @@ on:
         description: 'Add recent ESPN box scores to NBA history (free)'
         type: boolean
         default: true
+  # Morning Picks Edition calls this from a recovery start once the 6:45 a.m. prices are
+  # over an hour old (scripts/morning_operations.py), so NBA picks are not left to expire.
+  workflow_call:
+    inputs:
+      force_refresh:
+        description: 'Refresh even when this slot already published'
+        type: boolean
+        default: false
+      refresh_history:
+        description: 'Add recent ESPN box scores to NBA history (free)'
+        type: boolean
+        default: false
 
 concurrency:
   group: nba-daily-update
@@ -33,7 +45,8 @@ jobs:
           python-version: '3.11'
       - id: gate
         name: Skip a backup start whose slot already published
-        run: python scripts/nba/schedule_gate.py --event "${{ github.event_name }}"
+        # A called recovery refresh always runs; the caller's own event may be a schedule.
+        run: python scripts/nba/schedule_gate.py --event "${{ inputs.force_refresh && 'workflow_call' || github.event_name }}"
   update-nba:
     needs: gate
     if: needs.gate.outputs.refresh == 'true'
@@ -56,7 +69,7 @@ jobs:
       - name: Verify NBA math, grading and publishing guards
         run: python -m unittest discover -s tests -p 'test_nba*.py'
       - name: Update historical box scores
-        if: github.event_name == 'schedule' || inputs.refresh_history
+        if: (github.event_name == 'schedule' && !inputs.force_refresh) || inputs.refresh_history
         # ESPN finals from the last four Eastern dates join the committed season file.
         # Markets still publish if ESPN is unreachable; saved history is kept, never invented.
         run: python scripts/nba/espn_history.py --recent 4 || echo '::warning::ESPN box scores unavailable; saved NBA history retained.'

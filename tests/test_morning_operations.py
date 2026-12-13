@@ -82,6 +82,35 @@ class MorningOperationsTests(unittest.TestCase):
             write_json(root/'docs/briefing/morning-card.json',self.value())
             self.assertFalse(ops.gate(root,NOW+timedelta(minutes=30))['refresh_nfl'],'a completed edition pulls nothing')
 
+    def test_recovery_refreshes_nba_once_the_early_refresh_is_over_an_hour_old(self):
+        # The 6:45 a.m. NBA refresh serves the 7:05 and 7:35 starts; the 8:05 start refreshes,
+        # so the 8:35 start's publication is not left with expired NBA prices.
+        early=NOW-timedelta(minutes=17)  # 6:48 a.m. Eastern
+        with TemporaryDirectory() as td:
+            root=Path(td);feed=root/'docs/nba/data/latest.json'
+            self.assertTrue(ops.gate(root,NOW)['refresh_nba'],'no NBA feed yet')
+            write_json(feed,dict(status='ready',last_success_at=early.isoformat()))
+            first=ops.gate(root,NOW)
+            self.assertEqual((first['refresh'],first['refresh_nba']),(True,False))
+            self.assertEqual(first['nba_reused_from'],early.isoformat())
+            self.assertFalse(ops.gate(root,NOW+timedelta(minutes=30))['refresh_nba'],'7:35 reuses 6:48')
+            self.assertTrue(ops.gate(root,NOW+timedelta(minutes=60))['refresh_nba'],'8:05 refreshes')
+            write_json(feed,dict(status='ready',last_success_at=(NOW+timedelta(minutes=68)).isoformat()))
+            self.assertFalse(ops.gate(root,NOW+timedelta(minutes=90))['refresh_nba'],'8:35 reuses the 8:13 refresh')
+            write_json(feed,dict(status='feed_error',last_success_at=early.isoformat()))
+            self.assertTrue(ops.gate(root,NOW)['refresh_nba'],'a failed feed is never reused')
+            write_json(feed,dict(status='ready',last_success_at=(NOW+timedelta(hours=1)).isoformat()))
+            self.assertTrue(ops.gate(root,NOW)['refresh_nba'],'a future timestamp is never reused')
+            write_json(root/'docs/briefing/morning-card.json',self.value())
+            self.assertFalse(ops.gate(root,NOW+timedelta(minutes=30))['refresh_nba'],'a completed edition pulls nothing')
+
+    def test_start_report_names_a_reused_nba_refresh(self):
+        with TemporaryDirectory() as td:
+            summary=Path(td)/'summary.md'
+            ops.record_start(NOW,dict(refresh=True,refresh_nfl=True,refresh_nba=False,reason='missing_or_incomplete_edition',
+                nba_reused_from=(NOW-timedelta(minutes=17)).isoformat()),summary_path=summary)
+            self.assertIn('NBA: reusing the refresh from 06:48 ET',summary.read_text())
+
     def test_start_report_names_a_reused_nfl_refresh(self):
         with TemporaryDirectory() as td:
             summary=Path(td)/'summary.md'

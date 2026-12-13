@@ -73,9 +73,15 @@ and review prompts share the presentation rule in `scripts/display_time.py`.
    Changed evidence gets rechecked; unchanged price, forecast and evidence can
    reuse a review for three hours with the original timestamp preserved.
 6. Publish a focused daily card of **up to 10 reviewed ideas**, aiming for a
-   manageable five to ten when supported, with no required minimum. Only exact
-   current consider assessments no older than three hours, or explicit analyst
-   selections, qualify. Explicit analyst selections take priority. Wait/pass/unreviewed and changed-price reviews never fill
+   manageable five to ten when supported, with no required minimum. Only current
+   consider assessments no older than three hours, or explicit analyst
+   selections, qualify. From December 14, 2026 (`morning-edition-8`,
+   `afternoon-edition-4`) a review stays current when a later
+   refresh quotes the same bet (book, line, side, game) at the same price from the same
+   model version, with the model, push and market probabilities each within one
+   percentage point of the reviewed ones (`sameOffer`, `REVIEW_DRIFT` in
+   `docs/assets/briefing-picks.js`; `review_match` is `exact` or `same_offer`). Only
+   the quote and forecast times differ; any other change needs a new review. Explicit analyst selections take priority. Wait/pass/unreviewed and changed-price reviews never fill
    empty slots. Consolidate alternate thresholds for the same subject/market, never
    both sides (`ideaKey` has no side), and take at most one prop per player in a
    game (which also covers equivalent outcomes such as a 0.5 hit and a 0.5 total
@@ -247,7 +253,9 @@ Game lines did not, so they stay out.
 - **Feed:** `/nba/data/latest.json` from `nba-daily.yml`, started by Supabase at
   6:45 a.m. (before the 7:05 morning pipeline) and 5 p.m. `collect()` requires
   `status` `ready`, no `model_error`, and `last_success_at`, `model_predicted_at` and
-  each `quoted_at` within two hours (`NBA_EXPIRY`), which covers morning recovery starts.
+  each `quoted_at` within 150 minutes (`NBA_EXPIRY`; two hours before December 14,
+  2026, which expired the 6:45 a.m. prices before the 8:35 start published). A
+  recovery start refreshes NBA once its prices are over an hour old (above).
 - **Rows:** player props only (not `h2h`, `spreads`, `totals`), the feed's
   `model_version`, no `model_unsupported_reason`, not listed out, `model_probability`
   strictly between 0 and 1 and `model_ev_pct` above 0. Fields follow MLB
@@ -323,7 +331,11 @@ pull: a completed same-day morning edition skips all three feeds and paid resear
 verifies delivery. A missing or incomplete edition calls NFL, MLB and NHL reusable
 workflows, waits for all three, then calls research. A recovery start reuses an NFL
 refresh at most 45 minutes old instead of paying for it again (its result travels as
-`reused_fresh`); NHL and MLB refresh on every start. A separate short handoff
+`reused_fresh`); NHL and MLB refresh on every start. From December 14, 2026 the gate
+also calls `nba-daily.yml` (`force_refresh`) once the published NBA refresh is more
+than 60 minutes old (`NBA_REUSE`), normally from the 8:05 start, so the last start
+does not publish with the 6:45 a.m. NBA prices; a reused NBA refresh travels as
+`reused_fresh`, and NBA results are notes, never issues (`OPTIONAL_SPORTS`). A separate short handoff
 dispatches editorial with scheduled recovery semantics; writing does not block
 Top Picks research or its recovery starts. Explicit test editions skip the
 automatic editorial handoff.
@@ -535,9 +547,11 @@ once per Eastern date unless `--replace-card`. It then:
   `score`. Reservations use `run_cap` after noon, the whole daily limit minus what is
   already charged, so the afternoon spends only what the morning left.
 - Publishes `docs/briefing/afternoon-card.json` and its dated archive with
-  `morning_card.publish_card(kind='afternoon')`: policy `afternoon-edition-3`
-  (from November 2, 2026; admits NBA props when NBA prices under two hours old are
-  published, which the 5 p.m. NBA refresh rarely allows), `afternoon-edition-2` before
+  `morning_card.publish_card(kind='afternoon')`: policy `afternoon-edition-4` (from
+  December 14, 2026; same-offer quote refreshes keep their review), `afternoon-edition-3`
+  (from November 2, 2026; admits NBA props when NBA prices within `NBA_EXPIRY`
+  (150 minutes from December 14, 2026; two hours before) are published, which the
+  5 p.m. NBA refresh rarely allows), `afternoon-edition-2` before
   it (`afternoon-edition-1`, from October 19, had no game or player cap),
   `morning_edition_id`, `price_check` and the shortlisted `rows` (same caps and
   three-hour review rule). `research_health` checks only NHL and MLB, accepts a refresh
@@ -580,7 +594,8 @@ public recap JSON. Unavailable closes leave the section saying so; they never bl
 
 `scripts/morning_card.py` calls the same Node/browser selector at publication.
 Quotes/forecasts must pass the normal sport-specific freshness checks, and
-consider reviews must match the exact offer and be no older than three hours.
+consider reviews must match the offer (exactly, or as a same-offer quote refresh
+from December 14, 2026; see step 6 above) and be no older than three hours.
 Up to ten distinct ideas are written to `/briefing/morning-card.json` (schema 1)
 and an immutable `/briefing/cards/DATE-ID.json` archive. Each row preserves the
 original quote, model, market comparison, review and sources. Later updates never

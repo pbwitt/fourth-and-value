@@ -73,6 +73,32 @@ assert.match(rowHTML(researched),/Case against:/);assert.match(rowHTML(researche
 f.MLB.rows[0].price=120;researched=collect(f,now).selected.find(r=>r.sport==='MLB');
 assert.equal(researched.review_matches_current,false);assert.match(researched.review,/needs recheck/);
 assert.match(rowHTML(researched),/earlier context, not a review of the current offer/);
+// A refreshed quote of the same bet at the same price keeps its review when the model is
+// the same and no probability moved by more than a point; a bigger move needs a recheck.
+{
+  const g=fixture();const first=collect(g,now).selected.find(r=>r.sport==='MLB');
+  const prior={...first,review_key:reviewKey(first),review_bet_key:reviewBetKey(first),offer_id:'o',forecast_id:'f',
+    qualitative_review:{...reviewed.qualitative_review}};
+  g.Reviews={schema_version:1,sports:{MLB:{decision_date:day(now),review_status:'completed',candidates:[prior],sources:[]}}};
+  const later=iso(now+20*60e3),at=now+20*60e3;
+  Object.assign(g.MLB,{last_success_at:later,model_checked_at:later});
+  Object.assign(g.MLB.rows[0],{quoted_at:later,other_book_probability:g.MLB.rows[0].other_book_probability+.004});
+  let r=collect(g,at).selected.find(r=>r.sport==='MLB');
+  assert.equal(r.review_matches_current,true);assert.equal(r.review_match,'same_offer');assert.match(r.review,/Sourced concern/);
+  assert.match(rowHTML(r),/Same book, line, price and model; prices rechecked/);
+  assert.equal(shortlist([{...r,qualitative_review:{...r.qualitative_review,assessment:{verdict:'consider',reason:'r',model_case:'m',
+    price_case:'p',context_case:'x',blocking_checks:[]}}}],at).length,1,'a same-offer refresh stays on the card');
+  for(const [field,value] of [['price',g.MLB.rows[0].price+5],['model_probability',g.MLB.rows[0].model_probability+.02],
+      ['other_book_probability',g.MLB.rows[0].other_book_probability+.02],['quoted_at',iso(Date.parse(first.quoted_at)-60e3)]]) {
+    const h=JSON.parse(JSON.stringify(g));h.MLB.rows[0][field]=value;
+    const c=collect(h,at).selected.find(r=>r.sport==='MLB');
+    assert.equal(c?.review_matches_current??false,false,field);
+  }
+  const v=JSON.parse(JSON.stringify(g));v.MLB.model_version='mlb-other';
+  assert.equal(collect(v,at).selected.find(r=>r.sport==='MLB')?.review_matches_current??false,false,'model version');
+  assert.equal(collect(g,at).selected.find(r=>r.sport==='MLB').review_match,'same_offer');
+  console.log('PASS: same-offer quote refreshes keep their review; price, probability, model or older quotes do not.');
+}
 f.MLB.rows[0].line=3.5;assert.equal(collect(f,now).selected.find(r=>r.sport==='MLB').qualitative_review,undefined);
 f.MLB.rows[0].line=2.5;f.Reviews.sports.MLB.decision_date='2026-09-26';
 assert.equal(collect(f,now).selected.find(r=>r.sport==='MLB').qualitative_review,undefined);
@@ -543,7 +569,7 @@ console.log('PASS: afternoon price check, afternoon editions and the afternoon a
 console.log('PASS: Pinnacle reference matches exact lines, labels unposted lines only when asked and ignores other days.');
 
 // NBA player props join the card with policy morning-edition-7: MLB-style fields, the 6:45 a.m.
-// refresh's two-hour expiry, props only, the feed's own model version and no listed-out players.
+// refresh's 150-minute expiry (it covers the 8:35 recovery start's publication), props only, the feed's own model version and no listed-out players.
 {
   const {SPORTS,collect,ticketData,shortlist,rowHTML}=require('../docs/assets/briefing-picks.js');
   assert.deepEqual(SPORTS,['NFL','MLB','NHL','NBA']);
@@ -560,13 +586,13 @@ console.log('PASS: Pinnacle reference matches exact lines, labels unposted lines
   // Game lines stay out: the model trails the market there.
   for(const market of ['h2h','spreads','totals'])
     assert.equal(collect(nba([{...prop,player:'',market,side:'Home',line:market==='h2h'?null:-3.5}]),now).selected.length,0,market);
-  // Two-hour expiry for quotes, the model run and the refresh; future quotes never count.
+  // 150-minute expiry for quotes, the model run and the refresh; future quotes never count.
   for(const [field,where] of [['quoted_at','row'],['last_success_at','feed'],['model_predicted_at','feed']]) {
-    const stale=iso(now-120*60e3-1);
+    const stale=iso(now-150*60e3-1);
     const feeds=where==='row'?nba([{...prop,[field]:stale}]):nba([prop],{[field]:stale});
     assert.equal(collect(feeds,now).selected.length,0,field);
   }
-  assert.equal(collect(nba([{...prop,quoted_at:iso(now-119*60e3)}]),now).selected.length,1);
+  assert.equal(collect(nba([{...prop,quoted_at:iso(now-149*60e3)}]),now).selected.length,1);
   assert.equal(collect(nba([{...prop,quoted_at:iso(now+1000)}]),now).selected.length,0);
   // No unsupported, listed-out, other-version, negative-EV or degenerate forecasts.
   for(const bad of [{model_unsupported_reason:'Fewer than 10 NBA appearances in the history'},{injury_status:{status:'Out'}},{model_version:'nba-v0.9'},
@@ -597,4 +623,4 @@ console.log('PASS: Pinnacle reference matches exact lines, labels unposted lines
   assert.equal(packed.NBA.rows[1].player_context,null,'a missing part gives no context, never another row\'s');
   assert.deepEqual(collect(packed,now).selected[0].player_context,{...history,...line},'unpacking twice is harmless');
 }
-console.log('PASS: NBA props enter collect() with MLB fields, a two-hour expiry, props only and the shared card caps.');
+console.log('PASS: NBA props enter collect() with MLB fields, a 150-minute expiry, props only and the shared card caps.');
