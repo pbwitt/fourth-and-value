@@ -35,6 +35,18 @@
   const reviewKey=r=>JSON.stringify([reviewBetKey(r),r.price,r.quoted_at,r.forecast_at,
     r.model_prob??r.model_probability,r.push_prob??r.model_push_probability,
     r.consensus_prob??r.other_book_probability,r.model_version??r.model_status]);
+  // A refreshed quote keeps its review when it is the same bet (book, line, side, game) at
+  // the same price from the same model, and no probability the review weighed (model,
+  // push, market consensus) moved by more than REVIEW_DRIFT. Only the quote and forecast
+  // times are newer. Anything else is a changed offer that needs a new review.
+  const REVIEW_DRIFT=.01;
+  function sameOffer(reviewedKey,r) {
+    let a;try{a=JSON.parse(reviewedKey);}catch{return false;}
+    const b=JSON.parse(reviewKey(r));
+    if(!Array.isArray(a)||a.length!==b.length||a[0]!==b[0]||a[1]!==b[1]||a[7]!==b[7])return false;
+    if(!(stamp(b[2])>=stamp(a[2])&&stamp(b[3])>=stamp(a[3])))return false;
+    return [4,5,6].every(i=>a[i]===b[i]||finite(a[i])&&finite(b[i])&&Math.abs(a[i]-b[i])<=REVIEW_DRIFT+1e-12);
+  }
   const assessment=q=>q?.assessment&&['consider','wait','pass'].includes(q.assessment.verdict)&&
     ['reason','model_case','price_case','context_case'].every(k=>typeof q.assessment[k]==='string')&&
     Array.isArray(q.assessment.blocking_checks)&&q.assessment.blocking_checks.every(x=>typeof x==='string')?q.assessment:null;
@@ -84,7 +96,7 @@
   const GAME_MARKETS=['h2h','spreads','totals'];
   // Sports on the card, in collect() and summary order. NBA joined with policy morning-edition-7.
   const SPORTS=['NFL','MLB','NHL','NBA'];
-  const NBA_EXPIRY=120*MINUTE;
+  const NBA_EXPIRY=150*MINUTE;
   const blendWeight=r=>r.sport==='MLB'&&GAME_MARKETS.includes(r.market)?BLEND.weights.MLB_game:BLEND.weights[r.sport]??BLEND.weights.NFL;
   const logit=p=>Math.log(p/(1-p)),sigmoid=x=>1/(1+Math.exp(-x));
   const clip=p=>Math.min(1-1e-6,Math.max(1e-6,p));
@@ -176,9 +188,10 @@
     const q=previous?.qualitative_review;
     if(!completeReview(q)||q.offer_id!==previous.offer_id||q.forecast_id!==previous.forecast_id||
       !recent(q.reviewed_at,now,12*HOUR)||stamp(q.reviewed_at)>=stamp(r.commence_time))return r;
-    const exact=previous.review_key===reviewKey(r);
+    const exact=previous.review_key===reviewKey(r),current=exact||sameOffer(previous.review_key,r);
     return {...r,qualitative_review:q,review_sources:records(board.sources),reviewed_candidate:previous,
-      review_matches_current:exact,review:exact?reviewLabel(q):'Price or forecast changed · research needs recheck'};
+      review_matches_current:current,review_match:exact?'exact':current?'same_offer':'changed',
+      review:current?reviewLabel(q):'Price or forecast changed · research needs recheck'};
   }
 
   function ticketData(r,price,stake) {
@@ -470,8 +483,10 @@
           .map(r=>({...r,game_id:r.mlb_game_id||r.event_id,forecast_at:data.model_checked_at,model_version:data.model_version,score:r.model_ev_pct,review:'Qualitative review needed',
             url:'/mlb/picks.html?'+new URLSearchParams({game:r.event_id,market:r.market,q:r.player||''})}));
       } else if(sport==='NBA') {
-        // The 6:45 a.m. NBA refresh lands before the 7:05 morning pipeline; two hours covers
-        // its recovery starts. Player props only: the model trails the market on game lines.
+        // The 6:45 a.m. NBA refresh lands before the 7:05 morning pipeline. A recovery start
+        // refreshes NBA once those prices are over an hour old (scripts/morning_operations.py);
+        // NBA_EXPIRY still covers the 8:35 start's publication if that refresh fails.
+        // Player props only: the model trails the market on game lines.
         available=data?.status==='ready'&&!data.model_error&&recent(data.last_success_at,now,NBA_EXPIRY)&&recent(data.model_predicted_at,now,NBA_EXPIRY);
         if(available)candidates=rows(data).filter(r=>today(r,now)&&r.player&&!GAME_MARKETS.includes(r.market)&&recent(r.quoted_at,now,NBA_EXPIRY)&&
           r.model_version===data.model_version&&!r.model_unsupported_reason&&String(r.injury_status?.status||'').toLowerCase()!=='out'&&
@@ -589,7 +604,7 @@
       return `<li><strong>${esc(e.direction)}:</strong> ${esc(e.interpretation)} <a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a> <span class="meta">${esc(global.FVInjuryContext?.sourceTime(s)||`Published ${time(s.published_at)}`)} · may already be reflected in ${esc(e.represented_in.replaceAll('_',' '))}.</span></li>`;
     }).join('');
     const prev=r.reviewed_candidate;
-    const original=prev?`<p class="meta">Reviewed ${esc(odds(prev.price))} at ${esc(time(prev.quoted_at))}. ${r.review_matches_current?'Matches this offer and forecast.':'Current price or forecast differs; this is earlier context, not a review of the current offer.'}</p>`:'';
+    const original=prev?`<p class="meta">Reviewed ${esc(odds(prev.price))} at ${esc(time(prev.quoted_at))}. ${r.review_match==='same_offer'?`Same book, line, price and model; prices rechecked at ${esc(time(r.quoted_at))}.`:r.review_matches_current?'Matches this offer and forecast.':'Current price or forecast differs; this is earlier context, not a review of the current offer.'}</p>`:'';
     const correction=oldNFLReview(r)?'<p class="notice">Method correction: this earlier note was given an incorrect description of the NFL model. Its probabilities are calibrated to historical results, not current market prices. Any claim below that it is “market-calibrated” is incorrect. The forecast itself is unchanged.</p>':'';
     const a=assessment(q);
     const judgment=a?`<p><strong>Our assessment: ${esc(verdictLabel(a))}.</strong> ${esc(a.reason)}</p><p><strong>Model case:</strong> ${esc(a.model_case)}</p><p><strong>Price case:</strong> ${esc(a.price_case)}</p><p><strong>Relevant context:</strong> ${esc(a.context_case)}</p>${a.blocking_checks.length?'<p><strong>What needs checking:</strong></p><ul>'+a.blocking_checks.map(s=>`<li>${esc(s)}</li>`).join('')+'</ul>':''}`:'<p class="meta">This earlier review checked reporting only. A full model-and-price assessment is pending.</p>';
@@ -856,6 +871,6 @@
       `<p class="muted"><strong>The case against:</strong> ${esc(r.qualitative_review.countercase)}</p>`+
       `<p class="meta">${started?'<strong>Game started · historical assessment.</strong> ':''}Original price and analysis from the ${esc(shortTime(r.card_snapshot_at))} edition.${started?'':' Confirm the current line before deciding.'}</p>${links}`;
   }
-  if(typeof module==='object'&&module.exports)module.exports={SPORTS,unpackContexts,bookOptions,collect,shortlist,unreviewedShortlist,editionUnreviewed,editionRows,currentEditionRows,priceCheck,pinnacleIndex,pinnacleFor,pinnacleHTML,leadKey,rowKey:key,ideaKey,SHORTLIST_LIMIT,CARD_CAPS,BLEND,blend,forecastHealth,outcomeKey,rowHTML,day,ticketData,reviewKey,reviewBetKey,summaryHTML,comparison,researchStatus,featuredPick,featuredHTML,boardOrder,boardBlendHTML};
+  if(typeof module==='object'&&module.exports)module.exports={SPORTS,sameOffer,REVIEW_DRIFT,unpackContexts,bookOptions,collect,shortlist,unreviewedShortlist,editionUnreviewed,editionRows,currentEditionRows,priceCheck,pinnacleIndex,pinnacleFor,pinnacleHTML,leadKey,rowKey:key,ideaKey,SHORTLIST_LIMIT,CARD_CAPS,BLEND,blend,forecastHealth,outcomeKey,rowHTML,day,ticketData,reviewKey,reviewBetKey,summaryHTML,comparison,researchStatus,featuredPick,featuredHTML,boardOrder,boardBlendHTML};
   else {global.FVPicks={featuredPick,featuredHTML,blend,boardOrder,boardBlendHTML};mount();}
 })(typeof window==='undefined'?globalThis:window);

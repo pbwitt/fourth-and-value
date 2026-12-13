@@ -104,7 +104,7 @@ class MorningCardTests(unittest.TestCase):
             value=card.publish_card(empty_feeds(),reviews,NOW+timedelta(minutes=2),root=root)
             self.assertEqual(value['status'],'research_incomplete')
             self.assertEqual(value['research']['issues'],['NFL: no completed assessments (daily research allowance reached)'])
-            self.assertEqual(value['policy_version'],'morning-edition-7')
+            self.assertEqual(value['policy_version'],'morning-edition-8')
 
     def test_reused_fresh_nfl_refresh_is_not_a_failure(self):
         # A recovery start reuses a recent NFL refresh instead of buying it again.
@@ -255,7 +255,15 @@ class MorningCardTests(unittest.TestCase):
         morning=(workflow/'morning-picks.yml').read_text()
         self.assertIn("cron: '5,35 7,8 * * *'",morning)
         self.assertIn('needs: [gate, nfl, mlb, nhl]',morning)
-        self.assertEqual(morning.count("if: needs.gate.outputs.refresh == 'true'"),3)
+        self.assertEqual(morning.count("if: needs.gate.outputs.refresh == 'true'"),4)
+        # A recovery start refreshes NBA when the 6:45 a.m. prices are over an hour old.
+        self.assertIn("if: needs.gate.outputs.refresh == 'true' && needs.gate.outputs.refresh_nba == 'true'\n"
+                      "    uses: ./.github/workflows/nba-daily.yml",morning)
+        self.assertIn('needs: [gate, nfl, mlb, nhl, nba]',morning)
+        self.assertIn('"NBA":"${{',morning)
+        nba=(workflow/'nba-daily.yml').read_text()
+        self.assertIn('workflow_call:',nba)
+        self.assertIn("inputs.force_refresh && 'workflow_call' || github.event_name",nba)
         self.assertIn("needs.gate.result == 'success'",morning)
         self.assertIn('needs.mlb.result',morning)
         # The 4:30 PM refresh is started by the Supabase timer through Afternoon Market Refresh;
@@ -287,7 +295,7 @@ class AfternoonEditionTests(unittest.TestCase):
             feeds=empty_feeds(self.AFTER);feeds['NFL']=None   # NFL's morning prices have expired
             later=card.publish_card(feeds,empty_reviews(),self.AFTER,root=root,kind='afternoon',
                 refresh_results={'NHL':'success','MLB':'skipped'},afternoon=self.afternoon(morning))
-            self.assertEqual((later['kind'],later['policy_version'],later['status']),('afternoon','afternoon-edition-3','no_reviewed_candidates'))
+            self.assertEqual((later['kind'],later['policy_version'],later['status']),('afternoon','afternoon-edition-4','no_reviewed_candidates'))
             self.assertEqual((later['morning_edition_id'],later['price_check'],later['discovery_status']),(morning['edition_id'],[],'not_run'))
             self.assertTrue(card.existing_today(root,self.AFTER,kind='afternoon'))
             self.assertTrue((root/'docs'/later['archive_url'].lstrip('/')).exists())
