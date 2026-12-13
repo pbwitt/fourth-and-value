@@ -42,6 +42,29 @@ def digest(obj):
     return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
+class ReportUnavailable(RuntimeError):
+    """An official report could not be fetched. The message names the report and the last
+    failure (HTTP status or exception type) only: never a URL, query or credential, so it
+    is safe to publish in feed status and job logs."""
+
+
+# The stats API serves a full refresh as ~200 sequential pages, so one brief refusal on any
+# page used to fail the whole model. Retries wait longer each time (or as long as the API
+# asks, capped) before giving up; a descriptive User-Agent replaces the library default.
+HEADERS = {'User-Agent': 'FourthAndValue/1.0 (+https://fourthandvalue.com)', 'Accept': 'application/json'}
+RETRY_DELAYS = (2, 5, 15, 30, 60)
+MAX_RETRY_AFTER = 60
+
+
+def retry_after(response):
+    """Seconds the API asked us to wait, if it said so in whole seconds."""
+    value = response.headers.get('Retry-After') if response is not None else None
+    try:
+        return max(0, min(int(value), MAX_RETRY_AFTER))
+    except (TypeError, ValueError):
+        return None
+
+
 def fetch_report(kind, season, root, through=None, after=None):
     """Fetch paginated report; never put credentials in requests or manifests."""
     rows, pages = [], []
@@ -56,16 +79,27 @@ def fetch_report(kind, season, root, through=None, after=None):
             params['cayenneExp'] += f' and gameDate>="{after}"'
         url = f'https://api.nhle.com/stats/rest/en/{kind}/summary'
         payload = None
-        for attempt in range(3):
+        attempts = len(RETRY_DELAYS) + 1
+        for attempt in range(attempts):
+            response = None
             try:
-                response = requests.get(url, params=params, timeout=60)
+                response = requests.get(url, params=params, headers=HEADERS, timeout=60)
                 response.raise_for_status()
                 payload = response.json()
                 break
-            except (requests.RequestException, ValueError):
-                if attempt == 2:
-                    raise RuntimeError(f'Official {kind} report unavailable for {season}') from None
-                time.sleep(2 ** attempt)
+            except requests.HTTPError:
+                detail = f'HTTP {response.status_code}'
+            except requests.RequestException as error:
+                detail = type(error).__name__
+            except ValueError:
+                detail = 'invalid JSON'
+            if attempt == attempts - 1:
+                raise ReportUnavailable(f'Official {kind} report unavailable for {season}: '
+                                        f'{detail} after {attempts} attempts') from None
+            delay = retry_after(response)
+            delay = RETRY_DELAYS[attempt] if delay is None else delay
+            print(f'NHL {kind} report page {start}: {detail}; retry {attempt + 1} in {delay}s', flush=True)
+            time.sleep(delay)
         if not isinstance(payload.get('data'), list) or 'total' not in payload:
             raise ValueError('Unexpected NHL report schema')
         if payload['total'] >= 10000:
