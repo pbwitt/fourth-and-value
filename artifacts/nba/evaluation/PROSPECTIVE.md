@@ -1,6 +1,6 @@
 # NBA v1 shadow model: prospective grading
 
-Model `nba-v1.0`, generated Thu, Dec 17, 2026, 6:52 AM EST. 381 of 381 tipped games graded through Dec 16; 36355 main-line and 77121 alternate-line forecasts.
+Model `nba-v1.0`, generated Thu, Dec 17, 2026, 8:13 AM EST. 381 of 381 tipped games graded through Dec 16; 36355 main-line and 77121 alternate-line forecasts.
 
 Log loss is lower-is-better; negative differences favor the model or blend. Movement is in probability points toward the model's earlier lean (positive means the market came to the model). The card pool is every offer that would have passed the NHL card's price rule, before research review and card caps.
 
@@ -12,13 +12,13 @@ Log loss is lower-is-better; negative differences favor the model or blend. Move
 | Spread | 378 | +0.027 (+0.007 to +0.047) | +0.001 (-0.001 to +0.003) | -0.10 (-0.28 to +0.07) | 17-14-0, +2.45u | not supported |
 | Game total | 379 | +0.024 (+0.008 to +0.042) | +0.001 (-0.000 to +0.003) | +0.05 (-0.10 to +0.20) | 6-10-0, -4.21u | not supported |
 | Assists | 381 | +0.013 (+0.007 to +0.020) | -0.000 (-0.001 to +0.000) | +1.05 (+0.92 to +1.20) | 243-279-0, +3.05u | not supported |
-| Blocks | 244 | +0.004 (-0.010 to +0.018) | -0.001 (-0.002 to +0.001) | +0.56 (+0.27 to +0.90) | 1-4-0, -3.07u | not supported |
+| Blocks | 244 | +0.003 (-0.011 to +0.017) | -0.001 (-0.002 to +0.001) | +0.56 (+0.27 to +0.90) | 1-4-0, -3.07u | not supported |
 | Points | 381 | +0.007 (+0.002 to +0.011) | -0.000 (-0.001 to +0.000) | +0.96 (+0.83 to +1.10) | 289-315-0, -3.52u | not supported |
 | Points + assists | 381 | +0.010 (+0.005 to +0.016) | -0.000 (-0.001 to +0.000) | +0.97 (+0.84 to +1.09) | 104-112-0, -5.26u | not supported |
-| Points + rebounds | 381 | +0.006 (+0.001 to +0.011) | -0.001 (-0.001 to -0.000) | +0.98 (+0.86 to +1.09) | 174-193-0, -10.43u | supported |
+| Points + rebounds | 381 | +0.006 (+0.002 to +0.011) | -0.001 (-0.001 to -0.000) | +0.98 (+0.86 to +1.09) | 174-193-0, -10.43u | supported |
 | Points + rebounds + assists | 381 | +0.013 (+0.007 to +0.019) | -0.000 (-0.001 to +0.000) | +0.89 (+0.75 to +1.04) | 200-223-0, -13.97u | not supported |
 | Rebounds | 381 | +0.009 (+0.005 to +0.014) | -0.000 (-0.001 to +0.000) | +1.05 (+0.93 to +1.17) | 266-297-0, -7.72u | not supported |
-| Rebounds + assists | 381 | +0.015 (+0.008 to +0.021) | -0.000 (-0.001 to +0.000) | +1.01 (+0.86 to +1.14) | 197-213-0, -10.58u | not supported |
+| Rebounds + assists | 381 | +0.015 (+0.008 to +0.022) | -0.000 (-0.001 to +0.000) | +1.01 (+0.86 to +1.14) | 197-213-0, -10.58u | not supported |
 | Steals | 322 | -0.001 (-0.009 to +0.007) | -0.001 (-0.002 to -0.000) | +0.42 (+0.22 to +0.61) | 6-3-0, +4.37u | supported |
 | Threes made | 381 | +0.010 (+0.005 to +0.014) | -0.000 (-0.000 to +0.000) | +0.53 (+0.43 to +0.63) | 203-302-0, -26.30u | not supported |
 
