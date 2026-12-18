@@ -1,33 +1,33 @@
 # NBA v1 shadow model: prospective grading
 
-Model `nba-v1.0`, generated Thu, Dec 17, 2026, 5:07 PM EST. 381 of 381 tipped games graded through Dec 16; 36355 main-line and 77121 alternate-line forecasts.
+Model `nba-v1.0`, generated Fri, Dec 18, 2026, 6:53 AM EST. 384 of 384 tipped games graded through Dec 17; 36675 main-line and 77809 alternate-line forecasts.
 
 Log loss is lower-is-better; negative differences favor the model or blend. Movement is in probability points toward the model's earlier lean (positive means the market came to the model). The card pool is every offer that would have passed the NHL card's price rule, before research review and card caps.
 
 | Market | Games | Model − market | 10% blend − market | Market moved toward model | Card pool | Readiness |
 |---|---|---|---|---|---|---|
-| **All props** | 381 | +0.010 (+0.006 to +0.013) | -0.000 (-0.001 to +0.000) | +0.92 (+0.84 to +1.01) | 1683-1941-0, -73.44u | not supported |
-| **All game lines** | 381 | +0.027 (+0.013 to +0.040) | +0.001 (-0.000 to +0.002) | +0.28 (+0.07 to +0.50) | 56-111-0, -20.14u | not supported |
-| Moneyline | 381 | +0.028 (+0.009 to +0.048) | +0.001 (-0.001 to +0.003) | +0.58 (+0.19 to +0.99) | 33-87-0, -18.38u | not supported |
-| Spread | 378 | +0.027 (+0.007 to +0.047) | +0.001 (-0.001 to +0.003) | -0.10 (-0.28 to +0.07) | 17-14-0, +2.45u | not supported |
-| Game total | 379 | +0.024 (+0.008 to +0.042) | +0.001 (-0.000 to +0.003) | +0.05 (-0.10 to +0.20) | 6-10-0, -4.21u | not supported |
-| Assists | 381 | +0.013 (+0.007 to +0.020) | -0.000 (-0.001 to +0.000) | +1.05 (+0.92 to +1.20) | 243-279-0, +3.05u | not supported |
-| Blocks | 244 | +0.003 (-0.011 to +0.017) | -0.001 (-0.002 to +0.001) | +0.56 (+0.27 to +0.90) | 1-4-0, -3.07u | not supported |
-| Points | 381 | +0.007 (+0.002 to +0.011) | -0.000 (-0.001 to +0.000) | +0.96 (+0.83 to +1.10) | 289-315-0, -3.52u | not supported |
-| Points + assists | 381 | +0.010 (+0.005 to +0.016) | -0.000 (-0.001 to +0.000) | +0.97 (+0.84 to +1.09) | 104-112-0, -5.26u | not supported |
-| Points + rebounds | 381 | +0.006 (+0.002 to +0.011) | -0.001 (-0.001 to -0.000) | +0.98 (+0.86 to +1.09) | 174-193-0, -10.43u | supported |
-| Points + rebounds + assists | 381 | +0.013 (+0.007 to +0.019) | -0.000 (-0.001 to +0.000) | +0.89 (+0.75 to +1.04) | 200-223-0, -13.97u | not supported |
-| Rebounds | 381 | +0.009 (+0.005 to +0.014) | -0.000 (-0.001 to +0.000) | +1.05 (+0.93 to +1.17) | 266-297-0, -7.72u | not supported |
-| Rebounds + assists | 381 | +0.015 (+0.008 to +0.022) | -0.000 (-0.001 to +0.000) | +1.01 (+0.86 to +1.14) | 197-213-0, -10.58u | not supported |
-| Steals | 322 | -0.001 (-0.009 to +0.007) | -0.001 (-0.002 to -0.000) | +0.42 (+0.22 to +0.61) | 6-3-0, +4.37u | supported |
-| Threes made | 381 | +0.010 (+0.005 to +0.014) | -0.000 (-0.000 to +0.000) | +0.53 (+0.43 to +0.63) | 203-302-0, -26.30u | not supported |
+| **All props** | 384 | +0.010 (+0.006 to +0.013) | -0.000 (-0.001 to +0.000) | +0.92 (+0.84 to +1.00) | 1696-1964-0, -83.18u | not supported |
+| **All game lines** | 384 | +0.026 (+0.013 to +0.039) | +0.001 (-0.000 to +0.002) | +0.28 (+0.06 to +0.48) | 57-112-0, -20.20u | not supported |
+| Moneyline | 384 | +0.029 (+0.010 to +0.048) | +0.001 (-0.000 to +0.003) | +0.57 (+0.20 to +0.98) | 33-88-0, -19.38u | not supported |
+| Spread | 381 | +0.026 (+0.007 to +0.047) | +0.001 (-0.001 to +0.003) | -0.10 (-0.26 to +0.07) | 18-14-0, +3.39u | not supported |
+| Game total | 382 | +0.025 (+0.009 to +0.041) | +0.001 (-0.001 to +0.003) | +0.05 (-0.09 to +0.19) | 6-10-0, -4.21u | not supported |
+| Assists | 384 | +0.013 (+0.008 to +0.020) | -0.000 (-0.001 to +0.000) | +1.05 (+0.92 to +1.19) | 244-282-0, +0.78u | not supported |
+| Blocks | 246 | +0.003 (-0.011 to +0.017) | -0.001 (-0.002 to +0.001) | +0.56 (+0.26 to +0.89) | 1-4-0, -3.07u | not supported |
+| Points | 384 | +0.007 (+0.003 to +0.012) | -0.000 (-0.001 to +0.000) | +0.95 (+0.80 to +1.10) | 289-323-0, -11.52u | not supported |
+| Points + assists | 384 | +0.011 (+0.006 to +0.016) | -0.000 (-0.001 to +0.000) | +0.96 (+0.83 to +1.09) | 104-114-0, -7.26u | not supported |
+| Points + rebounds | 384 | +0.007 (+0.001 to +0.011) | -0.001 (-0.001 to -0.000) | +0.97 (+0.86 to +1.08) | 176-195-0, -10.45u | supported |
+| Points + rebounds + assists | 384 | +0.013 (+0.007 to +0.019) | -0.000 (-0.001 to +0.000) | +0.88 (+0.75 to +1.03) | 201-225-0, -14.99u | not supported |
+| Rebounds | 384 | +0.010 (+0.005 to +0.014) | -0.000 (-0.001 to +0.000) | +1.04 (+0.92 to +1.16) | 271-298-0, -3.51u | not supported |
+| Rebounds + assists | 384 | +0.015 (+0.008 to +0.022) | -0.000 (-0.001 to +0.000) | +1.01 (+0.86 to +1.16) | 198-213-0, -9.74u | not supported |
+| Steals | 325 | -0.000 (-0.008 to +0.008) | -0.001 (-0.002 to -0.000) | +0.43 (+0.22 to +0.65) | 6-3-0, +4.37u | supported |
+| Threes made | 384 | +0.010 (+0.006 to +0.014) | -0.000 (-0.000 to +0.000) | +0.53 (+0.43 to +0.61) | 206-307-0, -27.78u | not supported |
 
 **Card pool by source.** *Price*: one book is far enough off the other books that the consensus alone clears the floor (no model needed). *Model*: the value rests on the model disagreeing with the market.
 
-- Props, price: 1790 bets, 779-1011-0, -100.99u (ROI -0.06 (-0.11 to -0.00))
-- Props, model: 1834 bets, 904-930-0, +27.56u (ROI +0.02 (-0.04 to +0.08))
-- Game lines, price: 46 bets, 9-37-0, -11.06u (ROI -0.24 (-0.73 to +0.25))
-- Game lines, model: 121 bets, 47-74-0, -9.08u (ROI -0.07 (-0.32 to +0.19))
+- Props, price: 1806 bets, 786-1020-0, -102.27u (ROI -0.06 (-0.11 to -0.01))
+- Props, model: 1854 bets, 910-944-0, +19.09u (ROI +0.01 (-0.04 to +0.07))
+- Game lines, price: 46 bets, 9-37-0, -11.06u (ROI -0.24 (-0.70 to +0.29))
+- Game lines, model: 123 bets, 48-75-0, -9.13u (ROI -0.07 (-0.33 to +0.17))
 
 Proposed, not automatic: at least 150 graded games, the 10% blend beating the market on log loss with the whole 95% interval below zero, and the market moving toward the model with the whole interval above zero.
 
