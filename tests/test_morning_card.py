@@ -182,6 +182,36 @@ class MorningCardTests(unittest.TestCase):
                 write_json(root/'docs/briefing/morning-card.json',dict(original,**changes))
                 self.assertFalse(card.existing_today(root,NOW))
 
+    def test_recovery_after_an_incomplete_edition_keeps_its_published_picks(self):
+        pick=lambda player,game,market='player_points':dict(sport='NBA',game_id=game,player=player,market=market,
+            side='Under',line=10.5,book='bovada',price=110)
+        published=[pick('A','g1'),pick('B','g2','player_threes')]
+        with TemporaryDirectory() as td:
+            root=Path(td);incomplete=empty_reviews()
+            incomplete['sports']['NFL'].update(review_status='budget_exhausted',candidate_count=3,reviewed_count=0)
+            first=card.publish_card(empty_feeds(),incomplete,NOW,root=root)
+            self.assertEqual(first['status'],'research_incomplete')
+            write_json(root/'docs/briefing/morning-card.json',dict(first,rows=published))
+            # A later recovery run that selects nothing (budget gone, prices moved) keeps the picks.
+            later=card.publish_card(empty_feeds(),incomplete,NOW+timedelta(minutes=25),root=root)
+            self.assertEqual(later['rows'],published)
+            self.assertEqual(later['carried_forward']['edition_id'],first['edition_id'])
+            self.assertEqual(later['carried_forward']['count'],2)
+            # Once research finishes, the carried picks complete the edition.
+            done=card.publish_card(empty_feeds(),empty_reviews(),NOW+timedelta(minutes=50),root=root)
+            self.assertEqual((done['status'],done['rows']),('published',published))
+            self.assertTrue(card.existing_today(root,NOW+timedelta(minutes=50)))
+            # Completed editions, other days and test editions carry nothing.
+            write_json(root/'docs/briefing/morning-card.json',dict(first,rows=published,status='published'))
+            self.assertEqual(card.published_incomplete_rows(root,NOW+timedelta(minutes=60)),(None,[]))
+            write_json(root/'docs/briefing/morning-card.json',dict(first,rows=published))
+            self.assertEqual(card.published_incomplete_rows(root,NOW+timedelta(days=1)),(None,[]))
+            self.assertNotIn('carried_forward',card.publish_card(empty_feeds(),incomplete,NOW+timedelta(minutes=70),root=root,kind='test'))
+        # New picks skip carried markets (either side or line) and carried games.
+        new=[pick('A','g1','player_rebounds'),dict(pick('B','g2','player_threes'),side='Over'),pick('C','g3')]
+        self.assertEqual(card.keep_published_rows(published,new),published+[pick('C','g3')])
+        self.assertEqual(len(card.keep_published_rows(published,[pick(str(i),f'n{i}') for i in range(12)])),10)
+
     def test_repeat_and_outside_window_stop_before_feeds_or_paid_requests(self):
         with TemporaryDirectory() as td:
             root=Path(td);cfg=root/'config.json'

@@ -448,6 +448,17 @@ review stays the card's gate and failures no longer cost the email:
   usual rule. Their "I placed this" link (`?edition=&unreviewed=&stake=`) opens Track bet
   from the stored quote (`editionUnreviewed`), since they have no table row.
 - The workflow still fails visibly for an incomplete edition.
+- **Recovery keeps published picks (from December 18, 2026).** Each recovery start
+  rebuilds an incomplete edition, and on December 17 a failed NHL refresh let the 8:05
+  start replace a card with three reviewed NBA picks by an empty one: the daily
+  allowance was nearly spent and the NBA refresh had moved prices, so nothing could be
+  re-reviewed, and the 8:35 email sent the empty edition. Now
+  `morning_card.published_incomplete_rows` reads today's published `research_incomplete`
+  morning card and `keep_published_rows` keeps its `rows` first, unchanged (original
+  quotes and reviews), adding only new picks outside the carried markets and games, up
+  to 10. The card records `carried_forward` (`edition_id`, `count`). Completed editions
+  (only replaced on purpose with `--replace-card`), other days and test editions carry
+  nothing. The selector, review rules and `morning-edition-8` policy are unchanged.
 
 **No morning email, November 28 to December 3, 2026.** `nfl_data_py` 0.3.3's
 `import_schedules` reads a fixed copy of nflverse's `games.csv` on habitatring.com,

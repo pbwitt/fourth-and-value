@@ -105,6 +105,38 @@ def research_health(feeds, reviews, selected, now, refresh_results, kind='mornin
         reviewed_count=sum(s['reviewed_count'] for s in sports.values()))
 
 
+def published_incomplete_rows(root,now):
+    """Today's incomplete morning edition and its picks, which a recovery run must keep.
+
+    A failed refresh in one sport leaves the edition incomplete, so the next recovery start
+    researches again. Picks already published (and possibly bet from the email or site) stay on
+    the card at their original quotes; a later run that runs out of research budget, or sees a
+    newer price, cannot erase them. Completed editions are only replaced on purpose
+    (--replace-card), so their picks are not carried."""
+    try:
+        prior=json.loads((root/'docs/briefing'/FILES['morning']).read_text())
+        if (prior.get('schema_version')!=1 or prior.get('kind')!='morning'
+                or prior.get('status')!='research_incomplete' or stamp(prior['published_at'])>now
+                or prior.get('decision_date')!=now.astimezone(ET).date().isoformat()):
+            return None,[]
+        rows=[r for r in prior.get('rows') or [] if isinstance(r,dict)]
+        return (prior.get('edition_id') if rows else None),rows
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+        return None,[]
+
+
+def keep_published_rows(carried,rows,limit=10):
+    """Carried picks first, then new picks that respect the card's limits against them.
+
+    New picks never repeat a carried market (either side or line), a carried player's game,
+    or a carried game, so shared-exposure labels from the original edition stay accurate."""
+    market=lambda r:json.dumps([r.get('sport'),str(r.get('game_id')),r.get('player') or '',r.get('market_std') or r.get('market')])
+    game=lambda r:json.dumps([r.get('sport'),str(r.get('game_id'))])
+    markets={market(r) for r in carried}; games={game(r) for r in carried}
+    added=[r for r in rows if market(r) not in markets and game(r) not in games]
+    return (list(carried)+added)[:limit]
+
+
 def publish_card(feeds,reviews,now,*,root=ROOT,kind='morning',refresh_results=None,afternoon=None):
     if kind not in FILES:raise ValueError('Unknown edition kind')
     merged=deepcopy(feeds);merged['Reviews']=reviews
@@ -119,6 +151,8 @@ def publish_card(feeds,reviews,now,*,root=ROOT,kind='morning',refresh_results=No
         text=True,capture_output=True,check=True,timeout=30,cwd=ROOT)
     selected=json.loads(result.stdout)
     rows=selected['card']
+    carried_from,carried=published_incomplete_rows(root,now) if kind=='morning' else (None,[])
+    if carried:rows=keep_published_rows(carried,rows)
     health=research_health(feeds,reviews,selected,now,refresh_results or {},kind)
     card=dict(schema_version=1,kind=kind,decision_date=now.astimezone(ET).date().isoformat(),
         published_at=iso(now),policy_version=AFTERNOON_POLICY if kind=='afternoon' else 'morning-edition-8',rows=rows,
@@ -128,6 +162,9 @@ def publish_card(feeds,reviews,now,*,root=ROOT,kind='morning',refresh_results=No
         research=health,
         status=('published' if rows else 'no_reviewed_candidates') if health['completed'] else 'research_incomplete',
         basis='Original reviewed forecasts and quotes at publication; no automatic intraday reassessment.')
+    if carried:
+        card['carried_forward']=dict(edition_id=carried_from,count=len(carried),
+            basis='Picks from an earlier incomplete edition today, kept at their original quotes.')
     if not health['completed'] and selected.get('unreviewed'):
         # Labeled model-only bets for the owner email (scripts/morning_email.py); not the card.
         card['unreviewed']=selected['unreviewed']
