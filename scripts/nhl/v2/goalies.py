@@ -57,9 +57,9 @@ def normalize(rows, games):
 
 def collect(season, root, games, through=None):
     """Fetch, normalize and save one season; the raw pages are kept by fetch_report."""
-    from .data import fetch_report
+    from .data import fetch_rows
     root = Path(root)
-    rows, pages = fetch_report('goalie', season, root, through)
+    rows, pages = fetch_rows('goalie', season, root, through)
     appearances = normalize(rows, [g for g in games if g['season'] == season])
     if rows and not appearances:
         raise ValueError(f'Goalie report for {season} did not join the team game history')

@@ -93,9 +93,12 @@ def fetch_report(kind, season, root, through=None, after=None):
                 detail = type(error).__name__
             except ValueError:
                 detail = 'invalid JSON'
-            if attempt == attempts - 1:
+            # 400 is the API refusing the query itself ("Unsupported request"), not a brief
+            # refusal: since 2026-12-17 every filtered report gets one. Retrying only adds
+            # minutes to the morning job before the box-score source takes over.
+            if attempt == attempts - 1 or (response is not None and response.status_code == 400):
                 raise ReportUnavailable(f'Official {kind} report unavailable for {season}: '
-                                        f'{detail} after {attempts} attempts') from None
+                                        f'{detail} after {attempt + 1} attempts') from None
             delay = retry_after(response)
             delay = RETRY_DELAYS[attempt] if delay is None else delay
             print(f'NHL {kind} report page {start}: {detail}; retry {attempt + 1} in {delay}s', flush=True)
@@ -119,6 +122,246 @@ def fetch_report(kind, season, root, through=None, after=None):
             raise ValueError('Incomplete NHL pagination')
         time.sleep(.15)
     return rows, pages
+
+
+# --- Box-score source -------------------------------------------------------------------
+# On 2026-12-17 the stats API began answering every filtered report ("seasonId=...",
+# "gameDate...") with HTTP 400 "Unsupported request". The NHL's own game centre still
+# publishes each final game's box score, so the same per-game rows are rebuilt from there:
+# the schedule lists the season's final games, the box score gives scores, shots, skater and
+# goalie lines, the right rail gives power plays, and team rosters give full player names.
+# Rows keep the stats-report field names so normalize() and the goalie history are unchanged.
+WEB = 'https://api-web.nhle.com/v1'
+WEB_WORKERS = 4
+_SOURCE, _SCHEDULE, _GAMES, _NAMES = {}, {}, {}, {}
+
+
+def _web_json(url, label):
+    """GET one game-centre document with the stats report's retry rules."""
+    attempts = len(RETRY_DELAYS) + 1
+    for attempt in range(attempts):
+        response = None
+        try:
+            response = requests.get(url, headers=HEADERS, timeout=30)
+            response.raise_for_status()
+            return response.json()
+        except requests.HTTPError:
+            detail = f'HTTP {response.status_code}'
+        except requests.RequestException as error:
+            detail = type(error).__name__
+        except ValueError:
+            detail = 'invalid JSON'
+        if attempt == attempts - 1 or (response is not None and response.status_code in (400, 404)):
+            raise ReportUnavailable(f'Official {label} unavailable: {detail} after {attempt + 1} attempts') from None
+        delay = retry_after(response)
+        delay = RETRY_DELAYS[attempt] if delay is None else delay
+        print(f'NHL {label}: {detail}; retry {attempt + 1} in {delay}s', flush=True)
+        time.sleep(delay)
+
+
+def _web_cached(root, name, url, label, final=lambda payload: True):
+    """A game-centre document saved like the stats pages; final games never change."""
+    path = Path(root) / 'raw' / 'gamecenter' / name
+    if path.exists():
+        saved = json.loads(path.read_text())
+        return saved['payload'], dict(path=str(path.relative_to(root)), sha256=saved['sha256'],
+                                      ingested_at=saved['ingested_at'])
+    payload = _web_json(url, label)
+    received, sha = iso(datetime.now(UTC)), digest(payload)
+    page = dict(path=str(path.relative_to(root)), sha256=sha, ingested_at=received)
+    if final(payload):
+        write_json(path, dict(source_url=url, query=None, source_published_at=None,
+                              ingested_at=received, sha256=sha, payload=payload))
+    return payload, page
+
+
+def season_games(season, through=None):
+    """{game id: game date} for the season's final regular-season games before `through`."""
+    key = (season, through)
+    if key not in _SCHEDULE:
+        year = season // 10000
+        day = datetime(year, 9, 1).date()
+        end = datetime.fromisoformat(through).date() if through else datetime(year + 1, 7, 1).date()
+        games = {}
+        while day < end:
+            payload = _web_json(f'{WEB}/schedule/{day.isoformat()}', f'NHL schedule for {season}')
+            if not isinstance(payload, dict) or not isinstance(payload.get('gameWeek'), list):
+                raise ValueError('Unexpected NHL schedule schema')
+            for week_day in payload['gameWeek']:
+                for game in week_day.get('games') or []:
+                    if (game.get('gameType') == 2 and game.get('season') == season
+                            and game.get('gameState') in ('OFF', 'FINAL')
+                            and (through is None or week_day['date'] < through)):
+                        games[int(game['id'])] = week_day['date']
+            day += timedelta(days=7)
+        _SCHEDULE[key] = games
+    return _SCHEDULE[key]
+
+
+def _game(gid, root):
+    """Box score and right rail for one final game (memoized; saved once final)."""
+    if gid not in _GAMES:
+        box, box_page = _web_cached(root, f'{gid}-boxscore.json', f'{WEB}/gamecenter/{gid}/boxscore',
+                                    f'box score {gid}', lambda p: p.get('gameState') == 'OFF')
+        rail, rail_page = _web_cached(root, f'{gid}-right-rail.json', f'{WEB}/gamecenter/{gid}/right-rail',
+                                      f'game summary {gid}',
+                                      lambda p: any(s.get('category') == 'powerPlay' for s in p.get('teamGameStats') or []))
+        _GAMES[gid] = (box, rail, [box_page, rail_page])
+    return _GAMES[gid]
+
+
+def _games(season, root, through=None, after=None):
+    wanted = sorted(gid for gid, day in season_games(season, through).items() if not after or day >= after)
+    missing = [gid for gid in wanted if gid not in _GAMES]
+    if missing:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(WEB_WORKERS) as pool:
+            list(pool.map(lambda gid: _game(gid, root), missing))
+    return [(gid,) + _GAMES[gid] for gid in wanted]
+
+
+def _initials(name):
+    """A box-score short name ('C. McDavid'), not a full one ('J.J. Moser', 'Connor McDavid')."""
+    first = str(name).split(' ', 1)[0]
+    return len(first) == 2 and first.endswith('.')
+
+
+def _full_names(season, root, abbrevs):
+    """Player id -> 'First Last'. Props are matched to players by name, so names already
+    saved from the stats report come first, then season rosters; the box score's initials
+    are only a last resort."""
+    memo = _NAMES.setdefault(season, dict(ids={}, rosters=set(), saved=False))
+    names = memo['ids']
+    saved = Path(root) / f'{season}.json'
+    if saved.exists() and not memo['saved']:
+        for row in json.loads(saved.read_text()).get('players') or []:
+            if row.get('player') and not _initials(row['player']):
+                names.setdefault(int(row['player_id']), row['player'])
+        memo['saved'] = True
+    for abbrev in sorted(set(abbrevs) - memo['rosters']):
+        try:
+            roster = _web_json(f'{WEB}/roster/{abbrev}/{season}', f'{abbrev} roster')
+        except ReportUnavailable as error:
+            print(f'NHL names: {error}; box-score initials kept for that roster', flush=True)
+            roster = {}
+        for group in ('forwards', 'defensemen', 'goalies'):
+            for p in roster.get(group) or []:
+                first, last = (p.get('firstName') or {}).get('default'), (p.get('lastName') or {}).get('default')
+                if p.get('id') and first and last:
+                    names.setdefault(int(p['id']), f'{first} {last}')
+        memo['rosters'].add(abbrev)
+    return names
+
+
+def _toi_seconds(value):
+    minutes, seconds = str(value or '0:00').split(':')
+    return int(minutes) * 60 + int(seconds)
+
+
+def _power_plays(gid, rail):
+    """{side: (goals, opportunities)} from the right rail, or None if it is not published."""
+    for stat in rail.get('teamGameStats') or []:
+        if stat.get('category') == 'powerPlay':
+            out = {}
+            for side in ('home', 'away'):
+                goals, chances = str(stat[side + 'Value']).split('/')
+                out[side] = (int(goals), int(chances))
+            return out
+    return None
+
+
+def _team_rows(gid, box, rail):
+    outcome = (box.get('gameOutcome') or {}).get('lastPeriodType')
+    if outcome not in ('REG', 'OT', 'SO') or box.get('gameState') not in ('OFF', 'FINAL'):
+        raise ValueError(f'Unexpected NHL box score state: {gid}')
+    teams = {side: box[side + 'Team'] for side in ('home', 'away')}
+    score = {side: int(teams[side]['score']) for side in teams}
+    if score['home'] != score['away']:
+        winner = max(score, key=score.get)
+    else:   # a shootout total that leaves out the deciding goal: the winning goalie decides
+        decisions = {side: {g.get('decision') for g in box['playerByGameStats'][side + 'Team'].get('goalies') or []}
+                     for side in teams}
+        winners = [side for side in teams if 'W' in decisions[side]]
+        if outcome != 'SO' or len(winners) != 1:
+            raise ValueError(f'Nonfinal tied NHL game: {gid}')
+        winner = winners[0]
+    goals = dict(score)
+    # The stats report counts no goal for a shootout: both teams keep the tied total.
+    if outcome == 'SO' and goals[winner] == min(score.values()) + 1:
+        goals[winner] -= 1
+    pp = _power_plays(gid, rail)
+    rows = []
+    for side, opp, code in (('home', 'away', 'H'), ('away', 'home', 'R')):
+        team, won = teams[side], side == winner
+        own, against = (pp[side], pp[opp]) if pp else (None, None)
+        rows.append(dict(gameId=gid, teamId=int(team['id']), homeRoad=code, gameDate=box['gameDate'],
+                         teamFullName=f"{team['placeName']['default']} {team['commonName']['default']}",
+                         goalsFor=goals[side], goalsAgainst=goals[opp], wins=int(won),
+                         winsInRegulation=int(won and outcome == 'REG'),
+                         winsInShootout=int(won and outcome == 'SO'),
+                         shotsForPerGame=float(team['sog']),
+                         powerPlayPct=own[0] / own[1] if own and own[1] else None,
+                         penaltyKillPct=1 - against[0] / against[1] if against and against[1] else None))
+    return rows
+
+
+def _player_rows(kind, gid, box, names):
+    rows = []
+    for side, code in (('home', 'H'), ('away', 'R')):
+        lines = box['playerByGameStats'][side + 'Team']
+        abbrev = box[side + 'Team']['abbrev']
+        groups = ('goalies',) if kind == 'goalie' else ('forwards', 'defense')
+        for p in (p for group in groups for p in lines.get(group) or []):
+            pid = int(p['playerId'])
+            name = names.get(pid) or (p.get('name') or {}).get('default') or str(pid)
+            if kind == 'goalie':
+                if _toi_seconds(p.get('toi')) <= 0:
+                    continue   # a dressed backup who never played has no report row
+                rows.append(dict(gameId=gid, playerId=pid, goalieFullName=name, homeRoad=code,
+                                 teamAbbrev=abbrev, gamesStarted=int(bool(p.get('starter'))),
+                                 shotsAgainst=int(p.get('shotsAgainst') or 0),
+                                 goalsAgainst=int(p.get('goalsAgainst') or 0)))
+            else:
+                rows.append(dict(gameId=gid, playerId=pid, skaterFullName=name,
+                                 positionCode=p.get('position') or 'U', homeRoad=code, teamAbbrev=abbrev,
+                                 timeOnIcePerGame=_toi_seconds(p.get('toi')), shots=int(p.get('sog') or 0),
+                                 goals=int(p['goals']), assists=int(p['assists']), points=int(p['points'])))
+    return rows
+
+
+def boxscore_report(kind, season, root, through=None, after=None):
+    """Stats-report rows (team, skater or goalie) rebuilt from game-centre box scores."""
+    games = _games(season, root, through, after)
+    names = {} if kind == 'team' else _full_names(
+        season, root, {box[s + 'Team']['abbrev'] for _, box, _, _ in games for s in ('home', 'away')})
+    rows, pages = [], []
+    for gid, box, rail, game_pages in games:
+        if box.get('season') != season or box.get('gameType') != 2:
+            raise ValueError(f'Box score from another season or game type: {gid}')
+        rows.extend(_team_rows(gid, box, rail) if kind == 'team' else _player_rows(kind, gid, box, names))
+        pages.extend(game_pages)
+    if kind == 'team':
+        missing = sum(1 for r in rows if r['powerPlayPct'] is None and r['penaltyKillPct'] is None)
+        print(f'NHL box scores {season}: {len(games)} games; power-play counts missing for {missing // 2}', flush=True)
+    return rows, pages
+
+
+def fetch_rows(kind, season, root, through=None, after=None):
+    """The official report while it answers, else the same rows from box scores.
+
+    The choice is made once per season and process, so a season's team, skater and goalie
+    rows never mix sources within a run."""
+    if _SOURCE.get(season) != 'gamecenter_boxscore':
+        try:
+            rows, pages = fetch_report(kind, season, root, through, after)
+            _SOURCE[season] = 'official_report'
+            return rows, pages
+        except ReportUnavailable as error:
+            if _SOURCE.get(season) == 'official_report':
+                raise
+            print(f'{error}; using game-centre box scores', flush=True)
+            _SOURCE[season] = 'gamecenter_boxscore'
+    return boxscore_report(kind, season, root, through, after)
 
 
 def normalize(team_rows, player_rows, season):
@@ -189,7 +432,7 @@ def normalize(team_rows, player_rows, season):
 def collect(seasons, root, through=None):
     root = Path(root)
     for season in seasons:
-        teams, tp = fetch_report('team', season, root, through)
+        teams, tp = fetch_rows('team', season, root, through)
         players, pp = [], []
         year = season // 10000
         # The API silently caps reports at 10,000 rows. Monthly partitions avoid truncation.
@@ -199,10 +442,11 @@ def collect(seasons, root, through=None):
             hi = f'{y+int(m==12)}-{m%12+1:02}-01'
             if through and lo >= through:
                 continue
-            part, pages = fetch_report('skater', season, root, min(through,hi) if through else hi,lo)
+            part, pages = fetch_rows('skater', season, root, min(through,hi) if through else hi,lo)
             players.extend(part); pp.extend(pages)
         games, skaters = normalize(teams, players, season)
         manifest = dict(schema_version=1, season=season, ingested_at=iso(datetime.now(UTC)),
+                        source=_SOURCE.get(season, 'official_report'),
                         through=through, pages=tp+pp, games=len(games), players=len(skaters),
                         data_sha256=digest([games, skaters]), vintage_verified=False)
         write_json(root / f'{season}.json', dict(manifest=manifest, games=games, players=skaters))
