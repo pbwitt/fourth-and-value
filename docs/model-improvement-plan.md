@@ -464,6 +464,13 @@ coverage is recorded for Market Watch.
   `goalie/summary`, the source family the skater history already uses; 2,768 rows for 2025-26).
   Last season is collected once, the current season at most every 12 hours, checksummed in the
   cached history.
+- Dated note (2026-12-19): since 2026-12-17 the stats API answers every filtered report
+  (`seasonId=…`, `gameDate…`) with HTTP 400 "Unsupported request", which took the NHL model
+  offline. `scripts/nhl/v2/data.py` now fails fast on a 400 and rebuilds the same team, skater
+  and goalie rows from the game centre (`api-web.nhle.com`: weekly schedule, each final game's
+  `boxscore` and `right-rail` for power plays, and `roster/{team}/{season}` for full names). The
+  official report is still tried first each run; a season never mixes sources within a run, and
+  each history manifest records its `source`. Final games are saved once in the cached history.
 - For each game in the next 48 hours: each team's start chances from recency-weighted starts over
   its last 20 games (10-game half-life), last night's starter cut to 35% of his share on a
   back-to-back. A goalie whose latest box score is for another team is dropped, and the list is
