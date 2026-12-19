@@ -470,7 +470,10 @@ coverage is recorded for Market Watch.
   and goalie rows from the game centre (`api-web.nhle.com`: weekly schedule, each final game's
   `boxscore` and `right-rail` for power plays, and `roster/{team}/{season}` for full names). The
   official report is still tried first each run; a season never mixes sources within a run, and
-  each history manifest records its `source`. Final games are saved once in the cached history.
+  each history manifest records its `source`. Final games are saved once in the cached history
+  (`raw/gamecenter/`, not archived); the rebuilt rows are saved as one report-shaped page per
+  report, which is what manifests list and the run archive copies. The 8:35 a.m. EST run that
+  day archived the game-centre documents themselves; market results skip that run's manifest.
 - For each game in the next 48 hours: each team's start chances from recency-weighted starts over
   its last 20 games (10-game half-life), last night's starter cut to 35% of his share on a
   back-to-back. A goalie whose latest box score is for another team is dropped, and the list is

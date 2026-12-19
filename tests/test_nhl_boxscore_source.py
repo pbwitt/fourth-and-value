@@ -192,8 +192,27 @@ class BoxScoreSourceTests(unittest.TestCase):
             self.assertEqual((so['home_reg_goals'], so['away_reg_goals']), (2, 2))
             self.assertIsNone(so['away_pp_pct'])           # no power plays: as the report's null
             self.assertEqual(so['home_pk_pct'], None)
-        self.assertEqual(len(pages), 8)                    # box score + right rail per game
         self.assertEqual(data._SOURCE[SEASON], 'gamecenter_boxscore')
+        # One report-shaped page per report, not one archived object per box score.
+        self.assertEqual(len(pages), 1)
+        raw = json.loads((Path(self.root.name) / pages[0]['path']).read_text())
+        self.assertEqual(raw['payload']['data'], teams)
+        self.assertEqual(data.digest(raw['payload']), pages[0]['sha256'])
+        self.assertIn('/team/', raw['source_url'])        # how archive readers tell team pages
+        self.assertEqual(len(raw['sources']), 8)          # box score + right rail per game, by checksum
+
+    def test_saved_pages_reproduce_the_history_like_the_market_results_reader(self):
+        # build_market_results.nhl_results and restore.py: concatenate payload['data'] of every
+        # manifest page, team pages first by '/team/' in source_url, then normalize.
+        teams, team_pages = self.rows('team')
+        skaters, skater_pages = self.rows('skater')
+        read_teams, read_skaters = [], []
+        for page in team_pages + skater_pages:
+            raw = json.loads((Path(self.root.name) / page['path']).read_text())
+            self.assertEqual(data.digest(raw['payload']), page['sha256'])
+            (read_teams if '/team/' in raw['source_url'] else read_skaters).extend(raw['payload']['data'])
+        self.assertEqual(data.digest(list(data.normalize(read_teams, read_skaters, SEASON))),
+                         data.digest(list(data.normalize(teams, skaters, SEASON))))
 
     def test_skaters_keep_full_names_minutes_and_exclude_zero_toi(self):
         saved = Path(self.root.name) / f'{SEASON}.json'
@@ -254,6 +273,30 @@ class BoxScoreSourceTests(unittest.TestCase):
         before = len(self.api.calls)
         self.rows('skater')
         self.assertFalse(any(u.startswith('https://api.nhle.com/stats/') for u in self.api.calls[before:]))
+
+    def test_market_results_reads_report_pages_and_skips_interim_runs(self):
+        import gzip
+        import build_market_results as mr
+        teams, team_pages = self.rows('team')
+        skaters, skater_pages = self.rows('skater')
+        games, players = data.normalize(teams, skaters, SEASON)
+        archive = Path(self.root.name) / 'archive'
+        refs = []
+        for page in team_pages + skater_pages:
+            raw = json.loads((Path(self.root.name) / page['path']).read_text())
+            obj = archive / 'objects' / f"{page['sha256']}.json.gz"
+            obj.parent.mkdir(parents=True, exist_ok=True)
+            with gzip.open(obj, 'wt') as f:
+                json.dump(raw, f)
+            refs.append(dict(source=f"data/nhl/v2/history/{page['path']}", path=str(obj.relative_to(archive))))
+        good = dict(input_objects=refs, history_manifests=[dict(
+            season=SEASON, pages=team_pages + skater_pages, data_sha256=data.digest([games, players]))])
+        interim = dict(input_objects=[], history_manifests=[dict(
+            season=SEASON, pages=[dict(path='raw/gamecenter/2026020552-boxscore.json', sha256='x')],
+            data_sha256='x')])
+        by_game, by_player = mr.nhl_results([good, interim], SEASON, archive)
+        self.assertEqual(set(by_game), {g['game_id'] for g in games})
+        self.assertEqual(len(by_player), len(players))
 
     def test_unfinished_or_unknown_outcomes_are_rejected(self):
         broken = json.loads(json.dumps(OT))

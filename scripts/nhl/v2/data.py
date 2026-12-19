@@ -334,16 +334,37 @@ def boxscore_report(kind, season, root, through=None, after=None):
     games = _games(season, root, through, after)
     names = {} if kind == 'team' else _full_names(
         season, root, {box[s + 'Team']['abbrev'] for _, box, _, _ in games for s in ('home', 'away')})
-    rows, pages = [], []
+    rows, sources = [], []
     for gid, box, rail, game_pages in games:
         if box.get('season') != season or box.get('gameType') != 2:
             raise ValueError(f'Box score from another season or game type: {gid}')
         rows.extend(_team_rows(gid, box, rail) if kind == 'team' else _player_rows(kind, gid, box, names))
-        pages.extend(game_pages)
+        sources.extend(game_pages)
     if kind == 'team':
         missing = sum(1 for r in rows if r['powerPlayPct'] is None and r['penaltyKillPct'] is None)
         print(f'NHL box scores {season}: {len(games)} games; power-play counts missing for {missing // 2}', flush=True)
-    return rows, pages
+    return rows, [report_page(kind, season, root, rows, sources, through, after)]
+
+
+def report_page(kind, season, root, rows, sources, through=None, after=None):
+    """Save rebuilt rows as one page shaped like a stats-report page.
+
+    Readers of manifest pages (the run archive, market results, restore.py) take
+    payload['data'] and tell team pages by '/team/' in source_url; they keep working
+    unchanged, and the archive copies one page per report instead of every box score.
+    The game-centre documents the rows came from are listed by path and checksum."""
+    payload = dict(data=rows, total=len(rows))
+    sha = digest(payload)
+    path = Path(root) / 'raw' / f'{kind}-{season}-gamecenter-{sha[:16]}.json'
+    if path.exists():
+        received = json.loads(path.read_text())['ingested_at']
+    else:
+        received = iso(datetime.now(UTC))
+        write_json(path, dict(source_url=f'{WEB}/gamecenter (box scores rebuilt as /{kind}/summary rows)',
+                              query=dict(season=season, through=through, after=after),
+                              source_published_at=None, ingested_at=received, sha256=sha,
+                              payload=payload, sources=sources))
+    return dict(path=str(path.relative_to(root)), sha256=sha, ingested_at=received)
 
 
 def fetch_rows(kind, season, root, through=None, after=None):
