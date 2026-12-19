@@ -297,7 +297,9 @@ def nhl_results(runs, season, archive=NHL_ARCHIVE):
     from nhl.v2.data import digest, normalize
     for run in reversed(runs):
         manifest = next((m for m in run.get('history_manifests') or [] if m['season'] == season), None)
-        if manifest:
+        # Runs archived on 2026-12-19 before the box-score pages were saved as report pages list
+        # raw game-centre documents, which cannot be re-read as report rows: use an older run.
+        if manifest and not any(p['path'].startswith('raw/gamecenter/') for p in manifest['pages']):
             break
     else:
         return {}, {}
