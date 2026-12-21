@@ -2,7 +2,7 @@
   "date": "2026-12-21",
   "slots": {
     "0-nfl": {
-      "status": "started",
+      "status": "skipped",
       "model": "claude-sonnet-5-5",
       "audit_model": "claude-opus-5-5",
       "effort": "medium",
@@ -19,12 +19,44 @@
         "ready": true
       },
       "event_id": "b2759105c27a25289ea1938f290c50fd",
-      "selection": "different_sport"
+      "selection": "different_sport",
+      "response_id": "msg_011CiEz3v68BGvw74bWLuKbW",
+      "usage": {
+        "input_tokens": 5830,
+        "output_tokens": 2878,
+        "web_search_requests": 0
+      },
+      "review_usage": {
+        "input_tokens": 6519,
+        "output_tokens": 760,
+        "web_search_requests": 0
+      },
+      "first_audit_reason": "Three passages must change. (1) Time zone labels: every Eastern time is labeled EDT ('8:54 AM EDT Monday', '8:53 AM EDT', 'a 7:23 AM EDT comparison'), but these December timestamps are EST ('Mon, Dec 21, 2026, 8:54 AM EST', '8:53 AM EST', '7:23 AM EST'). Relabel each one as EST. (2) Unsupported sourcing claim: 'The reports from CBS and NFL.com both trace back to the team's own injury updates.' The CBS excerpt does not report DeVito's injury status at all. Only NFL.com, citing Vrabel, does. Remove the claim of a shared CBS/NFL.com report and attribute the status to NFL.com alone. (3) Process wording: 'the reporting we reviewed did not include a final inactive list' refers to how the article was produced. Restate it as a dated unknown, for example 'As of 8:54 AM EST Monday, New England had not announced its inactive players.' The remaining facts, prices, record and stat lines, quotes and the caveats on the model estimate match the evidence.",
+      "revision_response_id": "msg_011CiEz65wWmwWDoLJzqNqxH",
+      "revision_usage": {
+        "input_tokens": 8446,
+        "output_tokens": 2033,
+        "web_search_requests": 0
+      },
+      "revision_review_usage": {
+        "input_tokens": 6478,
+        "output_tokens": 1009,
+        "web_search_requests": 0
+      },
+      "audit_reason": "Two passages must change. (1) In 'DeVito's status and what remains unknown', the line 'the CBS excerpt we have does not address it' points to the material behind the article rather than to a named source. Rewrite it as a sourced fact, for example: 'CBS Sports' preview did not address his status.' (2) In the same section, 'As of 8:54 AM EST Monday, New England had not announced its inactive players' is unsupported. No source says anything about inactives at that time. Remove it, or replace it with a statement the sources do support, such as: NFL.com reported Saturday at 1:48 PM EST that DeVito was questionable but expected to play. The rest checks out against the sources. The book prices and their Eastern times, the 36.5–37.5 range and 37 median, the unchanged median since 7:23 AM EST, the 45.5 estimate (24.1 Kansas City, 21.4 New England) with data through December 14, the team records, DeVito's passing statistics and Vrabel's remarks all match.",
+      "reason": "Factual audit did not pass: Two passages must change. (1) In 'DeVito's status and what remains unknown', the line 'the CBS excerpt we have does not address it' points to the material behind the article rather than to a named source. Rewrite it as a sourced fact, for example: 'CBS Sports' preview did not address his status.' (2) In the same section,"
     }
   },
   "last_writer_check": {
-    "at": "2026-12-21T13:54:28.576862+00:00",
-    "status": "started"
+    "at": "2026-12-21T13:55:30.937655+00:00",
+    "status": "completed",
+    "counts": {
+      "published": 0,
+      "review": 0,
+      "skipped": 1,
+      "started": 0,
+      "waiting_for_data": 0
+    }
   },
   "data_skips": {
     "NHL": "NHL has no validated model forecasts in its feed: Experimental independent forecasts; market blend and recommendations disabled",
