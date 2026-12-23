@@ -1,6 +1,6 @@
 # NBA v1 shadow model: prospective grading
 
-Model `nba-v1.0`, generated Wed, Dec 23, 2026, 6:54 AM EST. 423 of 423 tipped games graded through Dec 22; 40534 main-line and 86052 alternate-line forecasts.
+Model `nba-v1.0`, generated Wed, Dec 23, 2026, 5:09 PM EST. 423 of 423 tipped games graded through Dec 22; 40534 main-line and 86052 alternate-line forecasts.
 
 Log loss is lower-is-better; negative differences favor the model or blend. Movement is in probability points toward the model's earlier lean (positive means the market came to the model). The card pool is every offer that would have passed the NHL card's price rule, before research review and card caps.
 
