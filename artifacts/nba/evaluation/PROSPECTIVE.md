@@ -1,17 +1,17 @@
 # NBA v1 shadow model: prospective grading
 
-Model `nba-v1.0`, generated Thu, Dec 24, 2026, 6:54 AM EST. 438 of 438 tipped games graded through Dec 23; 42027 main-line and 89241 alternate-line forecasts.
+Model `nba-v1.0`, generated Thu, Dec 24, 2026, 5:08 PM EST. 438 of 438 tipped games graded through Dec 23; 42027 main-line and 89241 alternate-line forecasts.
 
 Log loss is lower-is-better; negative differences favor the model or blend. Movement is in probability points toward the model's earlier lean (positive means the market came to the model). The card pool is every offer that would have passed the NHL card's price rule, before research review and card caps.
 
 | Market | Games | Model − market | 10% blend − market | Market moved toward model | Card pool | Readiness |
 |---|---|---|---|---|---|---|
-| **All props** | 438 | +0.010 (+0.007 to +0.013) | -0.000 (-0.001 to +0.000) | +0.89 (+0.82 to +0.97) | 1979-2241-0, -36.14u | not supported |
+| **All props** | 438 | +0.010 (+0.007 to +0.013) | -0.000 (-0.001 to +0.000) | +0.89 (+0.82 to +0.97) | 1980-2240-0, -34.25u | not supported |
 | **All game lines** | 438 | +0.022 (+0.010 to +0.034) | +0.001 (-0.000 to +0.002) | +0.27 (+0.06 to +0.47) | 67-131-0, -16.36u | not supported |
 | Moneyline | 438 | +0.024 (+0.007 to +0.040) | +0.001 (-0.001 to +0.003) | +0.53 (+0.17 to +0.89) | 41-105-0, -15.47u | not supported |
 | Spread | 434 | +0.020 (+0.002 to +0.039) | +0.000 (-0.001 to +0.002) | -0.05 (-0.21 to +0.11) | 20-16-0, +3.31u | not supported |
 | Game total | 436 | +0.023 (+0.009 to +0.039) | +0.001 (-0.000 to +0.003) | +0.05 (-0.07 to +0.19) | 6-10-0, -4.21u | not supported |
-| Assists | 438 | +0.014 (+0.009 to +0.020) | -0.000 (-0.001 to +0.000) | +1.00 (+0.86 to +1.13) | 279-316-0, +9.34u | not supported |
+| Assists | 438 | +0.014 (+0.009 to +0.020) | -0.000 (-0.001 to +0.000) | +1.00 (+0.86 to +1.13) | 280-315-0, +11.23u | not supported |
 | Blocks | 285 | +0.002 (-0.011 to +0.015) | -0.001 (-0.002 to +0.000) | +0.68 (+0.39 to +0.98) | 1-4-0, -3.07u | not supported |
 | Points | 438 | +0.008 (+0.004 to +0.012) | -0.000 (-0.001 to +0.000) | +0.94 (+0.80 to +1.08) | 337-370-0, -6.41u | not supported |
 | Points + assists | 438 | +0.012 (+0.007 to +0.017) | -0.000 (-0.001 to +0.000) | +0.90 (+0.78 to +1.02) | 129-127-0, +5.88u | not supported |
@@ -25,7 +25,7 @@ Log loss is lower-is-better; negative differences favor the model or blend. Move
 **Card pool by source.** *Price*: one book is far enough off the other books that the consensus alone clears the floor (no model needed). *Model*: the value rests on the model disagreeing with the market.
 
 - Props, price: 2116 bets, 948-1168-0, -55.87u (ROI -0.03 (-0.07 to +0.02))
-- Props, model: 2104 bets, 1031-1073-0, +19.73u (ROI +0.01 (-0.05 to +0.06))
+- Props, model: 2104 bets, 1032-1072-0, +21.61u (ROI +0.01 (-0.04 to +0.06))
 - Game lines, price: 56 bets, 13-43-0, -4.76u (ROI -0.09 (-0.50 to +0.36))
 - Game lines, model: 142 bets, 54-88-0, -11.60u (ROI -0.08 (-0.30 to +0.15))
 
