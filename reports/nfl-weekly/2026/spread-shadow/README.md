@@ -1,6 +1,6 @@
 # NFL spread shadow, 2026
 
-Version `nfl-spread-shadow-1`. Generated Wed, Dec 23, 2026, 7:14 AM EST.
+Version `nfl-spread-shadow-1`. Generated Wed, Dec 30, 2026, 7:22 AM EST.
 
 A logged-only adjustment to passing and receiving prop projections for the team spread. It never changes published projections, probabilities or picks. See `config/nfl_spread_shadow.json`.
 
@@ -19,5 +19,6 @@ Log loss uses raw (uncalibrated) probabilities at the consensus line with pushes
 | 13 | prospective | 301 | 0.7165 | 0.7235 | +0.0069 | 0.6935 | 50.2% → 53.8% |
 | 14 | prospective | 296 | 0.6893 | 0.6797 | -0.0097 | 0.6826 | 57.4% → 56.8% |
 | 15 | prospective | 314 | 0.6876 | 0.6744 | -0.0132 | 0.6851 | 57.3% → 58.3% |
+| 16 | prospective | 340 | 0.6997 | 0.6991 | -0.0006 | 0.6790 | 53.5% → 55.6% |
 
-**Prospective total:** 2050 props, log loss 0.7224 current vs 0.7248 shadow (+0.0024).
+**Prospective total:** 2390 props, log loss 0.7192 current vs 0.7211 shadow (+0.0020).
