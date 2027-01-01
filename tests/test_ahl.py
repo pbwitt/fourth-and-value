@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from ahl import refresh, site
+from ahl import lines, refresh, site
 from odds_budget import OPTIONAL, CreditBudget
 from seo_check import audit
 
@@ -133,7 +133,7 @@ class SpendingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             feed = Path(tmp) / 'latest.json'
             feed.write_text(json.dumps(saved))
-            with patch.object(refresh, 'FEED', feed), patch.object(site, 'PAGE', site.PAGE), patch.object(site, 'build'), \
+            with patch.object(refresh, 'FEED', feed), patch.object(lines, 'update', return_value=({}, None)), patch.object(site, 'build'), \
                  patch.object(refresh, 'Client', side_effect=refresh.FeedError('down')), patch('sys.argv', ['refresh', '--force']):
                 self.assertEqual(refresh.main(), 1)
             after = json.loads(feed.read_text())
@@ -156,6 +156,56 @@ class PageTests(unittest.TestCase):
     def test_empty_states_render(self):
         for state in (refresh.snapshot([], NOW), dict(status='not_checked', last_success_at=None, games=[])):
             self.assertIn('No upcoming AHL games', site.render(state))
+
+
+class OpeningClosingTests(unittest.TestCase):
+    START = '2026-12-20T21:00:00Z'
+    CLOSE = datetime(2026, 12, 20, 20, 55, tzinfo=timezone.utc)
+
+    def priced(self, a, b, at, extra=()):
+        made = event([('A', [ml(a, b), *extra]), ('B', [ml(a, b), *extra])], start=self.START)
+        for book in made['bookmakers']:
+            book['last_update'] = refresh.iso(at)
+        return made
+
+    def test_first_price_is_the_opening_and_value_uses_the_close(self):
+        ledger = {}
+        lines.add_openings(ledger, self.priced(130, -150, NOW + timedelta(hours=9)), NOW + timedelta(hours=9))
+        lines.add_openings(ledger, self.priced(120, -140, NOW), NOW)   # archives may be read in any order
+        lines.add_openings(ledger, self.priced(150, -170, NOW + timedelta(hours=10)), NOW + timedelta(hours=10))
+        lines.add_close(ledger, self.priced(100, -120, self.CLOSE), self.CLOSE)
+        game = ledger['e1']
+        self.assertEqual(game['open']['h2h']['best'], [120, -140])
+        fair = .5 / (.5 + 120 / 220)
+        away, home = lines.value(game, 'h2h')
+        self.assertAlmostEqual(away, round(fair, 4) * 2.2 - 1)
+        self.assertAlmostEqual(home, (1 - round(fair, 4)) * (1 + 100 / 140) - 1)
+        self.assertIn('Opening vs. closing', site.render(refresh.snapshot([], NOW), ledger))
+        self.assertIn('+120', site.movement_html(ledger))
+
+    def test_a_moved_total_has_no_value(self):
+        ledger = {}
+        lines.add_openings(ledger, self.priced(120, -140, NOW, [total(5.5, -110, -110)]), NOW)
+        lines.add_close(ledger, self.priced(120, -140, self.CLOSE, [total(6.5, -110, -110)]), self.CLOSE)
+        self.assertIsNone(lines.value(ledger['e1'], 'totals'))
+        self.assertIn('5.5 → 6.5', site.movement_html(ledger))
+
+    def test_only_the_final_minutes_count_as_a_close(self):
+        ledger = {}
+        lines.add_openings(ledger, self.priced(120, -140, NOW), NOW)
+        for at in (self.CLOSE - timedelta(hours=1), self.CLOSE + timedelta(minutes=6)):
+            lines.add_close(ledger, self.priced(100, -120, at), at)
+        self.assertEqual(ledger['e1']['close'], {})
+        self.assertIn('being collected', site.movement_html(ledger))
+
+    def test_openings_survive_missing_closes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(refresh, 'ARCHIVE', Path(tmp) / 'snapshots'), patch.object(lines, 'LEDGER', Path(tmp) / 'lines.json'):
+                refresh.archive([self.priced(120, -140, NOW)], NOW)
+                ledger, problem = lines.update(NOW, env={})
+                self.assertEqual(lines.load(), ledger)
+        self.assertEqual(list(ledger['e1']['open']), ['h2h'])
+        self.assertIn('not configured', problem)
 
 
 class WorkflowTests(unittest.TestCase):

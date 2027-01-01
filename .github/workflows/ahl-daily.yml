@@ -40,6 +40,9 @@ jobs:
         env:
           ODDS_API_KEY: ${{ secrets.NHL_ODDS_API_KEY || secrets.ODDS_API_KEY }}
           FORCE: ${{ inputs.force || false }}
+          # Reads closing prices saved by the ahl-closes Edge Function.
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY || secrets.UPABASE_SERVICE_ROLE_KEY }}
         run: |
           args=()
           if [ "$FORCE" = 'true' ]; then args+=(--force); fi
