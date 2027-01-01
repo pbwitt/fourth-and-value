@@ -347,7 +347,7 @@ def render(state, ledger=None):
 <p><strong>Several names can share one opinion.</strong> Bally Bet, betPARX and BetRivers often post nearly the same AHL prices, so their agreement counts for less than it seems.</p>
 <p><strong>“Check with book”</strong> means a price is more than 15 percentage points of implied probability from the other books at that line. It may be a feed error, such as a live price attached to a rematch, so it is never marked as best.</p>
 <p><strong>Small markets.</strong> AHL betting limits can be low and prices can move quickly. Confirm the game date, line and overtime rules at the sportsbook.</p>
-<p>Related: <a href="/nhl/totals/">NHL game lines</a> · <a href="/nhl/">NHL overview</a> · <a href="/research/daily-process.html">When our data refreshes</a></p></section>
+<p>Related: <a href="/blog/ahl-picks-january-2-2027.html">The AHL entering 2027, and three prices reviewed</a> · <a href="/nhl/totals/">NHL game lines</a> · <a href="/nhl/">NHL overview</a> · <a href="/research/daily-process.html">When our data refreshes</a></p></section>
 <footer>Fourth &amp; Value · <a href="/terms.html">Terms &amp; privacy</a></footer></main><script src="/assets/offer-tracker.js?v=4"></script><script>{SCRIPT}{TRACK_SCRIPT}</script></body></html>
 '''
     return apply(html, 'ahl/index.html')
