@@ -21,6 +21,7 @@ import requests
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
+from odds_links import LEVELS, STATE
 from odds_budget import OPTIONAL, CreditBudget, CreditFloorReached, estimate_cost
 
 UTC = timezone.utc
@@ -94,6 +95,15 @@ class Client:
         return payload
 
 
+def link(book, market, outcome):
+    """{'url', 'level'} for the book's most specific link we can fill in (only a {state}), or None."""
+    for level, source in zip(LEVELS, (outcome, market, book)):
+        url = source.get('link')
+        if isinstance(url, str) and url.startswith('https://') and '{' not in STATE.sub('', url):
+            return dict(url=url, level=level)
+    return None
+
+
 def quotes(event, now):
     """Two-sided quotes, one per book and market: {book, market, line, a, b, quoted_at}.
 
@@ -120,7 +130,8 @@ def quotes(event, now):
                 if other != (line if kind == 'totals' else -line):
                     continue
             found.append(dict(book=book['key'], label=book['title'], reference=book['key'] == REFERENCE, market=kind, line=line,
-                              a=int(a['price']), b=int(b['price']), quoted_at=iso(updated)))
+                              a=int(a['price']), b=int(b['price']), quoted_at=iso(updated),
+                              **{f'link_{k}': found_link for k, o in (('a', a), ('b', b)) if (found_link := link(book, market, o))}))
     return found
 
 
@@ -138,7 +149,8 @@ def flags(rows):
         for side, fair in (('a', a / (a + b)), ('b', b / (a + b))):
             ev = fair / probability(r[side]) - 1
             if .01 <= ev <= .10 and ev > best.get((r['market'], side), {'ev': 0})['ev']:
-                best[r['market'], side] = dict(market=r['market'], side=side, line=r['line'], price=r[side], label=r['label'], fair=round(fair, 4), ev=round(ev, 4))
+                best[r['market'], side] = dict(market=r['market'], side=side, line=r['line'], price=r[side], book=r['book'], label=r['label'],
+                                                 quoted_at=r['quoted_at'], link=r.get(f'link_{side}'), fair=round(fair, 4), ev=round(ev, 4))
     return sorted(best.values(), key=lambda f: -f['ev'])
 
 
@@ -197,7 +209,7 @@ def refresh(client, now):
     """The free event list first: no upcoming games means no paid request."""
     upcoming = [e for e in client.get('events', dateFormat='iso')
                 if (timestamp(e.get('commence_time')) or now) > now]
-    payload = client.get('odds', bookmakers=','.join(BOOKS), markets=','.join(MARKETS), oddsFormat='american') if upcoming else []
+    payload = client.get('odds', bookmakers=','.join(BOOKS), markets=','.join(MARKETS), oddsFormat='american', includeLinks='true') if upcoming else []
     return snapshot(payload, now), payload
 
 

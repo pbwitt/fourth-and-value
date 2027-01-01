@@ -9,7 +9,11 @@ start (config 'incomplete_after_et', 8:35 a.m. ET): the reviewed picks as usual,
 edition's labeled unreviewed model picks at a reduced stake and a banner saying what did
 not finish. Earlier starts leave it for recovery.
 
-It reads the published docs/briefing/morning-card.json (or afternoon-card.json) only. It never places a bet,
+It also lists today's AHL prices worth a look (docs/ahl/data/latest.json, when checked in the
+last three hours): US prices at least 1% better than Pinnacle's. They are labeled "not
+picks", carry no suggested stake and never decide whether an email is sent.
+
+It reads the published docs/briefing/morning-card.json (or afternoon-card.json) and that feed only. It never places a bet,
 changes the card or calls a model. One email per edition: the Resend idempotency key is
 the edition id, so recovery starts that re-verify a finished card do not send it again.
 Every send honors the recipient's row in public.email_subscriptions
@@ -18,7 +22,7 @@ nothing. Without the Resend and Supabase settings it does nothing, like the edit
 notices in scripts/editorial_ideas.py.
 """
 import argparse
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from html import escape
 import json
 import math
@@ -37,6 +41,8 @@ CONFIG = ROOT / 'config/morning_email.json'
 RESEND = 'https://api.resend.com/emails'
 # One subscription covers both emails: unsubscribing stops the afternoon picks too.
 LIST = 'morning_card'
+AHL = ROOT / 'docs/ahl/data/latest.json'
+AHL_MAX_AGE = timedelta(hours=3)
 EDITIONS = {'morning': dict(card=CARD, name='Morning Card', banner='MORNING CARD'),
             'afternoon': dict(card=ROOT / 'docs/briefing/afternoon-card.json', name='Afternoon Picks',
                               banner='AFTERNOON PICKS')}
@@ -317,7 +323,74 @@ def notes(card):
             'Analysis, not a guarantee. Bet responsibly.']
 
 
-def text_body(card, entries, config, unsubscribe, test=False):
+def ahl_looks(feed, config, now, states):
+    """Today's AHL standout prices for games that have not started, best first; [] when the feed is
+    old, unreadable or has none. The same rule as the AHL page (ahl/refresh.py flags)."""
+    from ahl.refresh import flags
+    from ahl.site import MARKET, side_line, side_name
+    try:
+        checked = datetime.fromisoformat(str(feed['last_success_at']).replace('Z', '+00:00'))
+        if not timedelta(minutes=-5) <= now - checked <= AHL_MAX_AGE:
+            return []
+        today, out = now.astimezone(EASTERN).date(), []
+        for game in feed['games']:
+            start = datetime.fromisoformat(game['start'].replace('Z', '+00:00'))
+            if start <= now or start.astimezone(EASTERN).date() != today:
+                continue
+            for f in flags(game['quotes']):
+                line, side, link = side_line(f), side_name(game, f), f.get('link') or {}
+                query = {'bet': game['id'], 'market': f['market'], 'side': side, 'book': f['book'], 'book_label': f['label'],
+                         'price': f['price'], 'quoted': f['quoted_at'], **({} if line is None else {'line': f'{line:g}'})}
+                need = 1.01 / f['fair']
+                shown = '' if line is None else f' {line:+g}' if f['market'] == 'spreads' else f' {line:g}'
+                out.append(dict(
+                    title=f"{side[:1].upper() + side[1:]}{shown} {MARKET[f['market']]}", game=f"{game['away']} @ {game['home']}",
+                    starts=clock(game['start']), price=american(f['price']), book=f['label'], quoted=clock(f['quoted_at']), ev=f['ev'], fair=f['fair'],
+                    lowest=american(math.ceil(round((need - 1) * 100, 6)) if need >= 2 else -math.floor(round(100 / (need - 1), 6))),
+                    link=book_link(dict(book=f['book'], book_label=f['label'], bet_link=link.get('url'), bet_link_level=link.get('level')), config, states),
+                    track_url=config['site'] + '/ahl/?' + urlencode(query) + '#worth-a-look'))
+        return sorted(out, key=lambda e: -e['ev'])
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return []
+
+
+AHL_NOTE = ('US prices at least 1% better than Pinnacle’s no-vig price. This method is untested in the AHL, we have no AHL model, '
+            'and no stake is suggested. AHL results are not graded automatically: enter yours in Bet Tracker.')
+
+
+def ahl_reason(e):
+    return f"Pinnacle’s chance {100 * e['fair']:.1f}% · estimated value {100 * e['ev']:+.1f}% · min price {e['lowest']} or better"
+
+
+def ahl_text(looks):
+    lines = ['== AHL PRICES WORTH A LOOK · NOT PICKS ==', AHL_NOTE, ''] if looks else []
+    for e in looks:
+        lines += [f"- {e['title']}", f"   {e['game']} · starts {e['starts']}", f"   {e['price']} at {e['book']} (quoted {e['quoted']})",
+                  f"   {ahl_reason(e)}"]
+        if e['link']['url']:
+            lines.append(f"   {e['link']['label']}: {e['link']['url']}")
+        lines += [f'   {state} link: {url}' for state, url in e['link']['alternates']] + [f"   I placed this: {e['track_url']}", '']
+    return lines
+
+
+def ahl_html(looks):
+    if not looks:
+        return ''
+    cards = ''.join(
+        f'<div style="margin-top:12px;border:1px solid {LINE};border-radius:10px;padding:14px 16px">'
+        + p(f"AHL · {escape(e['game'])} · {escape(e['starts'])}", f'font:400 13px/1.5 {FONT};color:{MUTED}')
+        + p(escape(e['title']), f'padding:4px 0 2px;font:700 18px/1.35 {FONT};color:{TEXT}')
+        + p(f"<strong>{escape(e['price'])}</strong> at {escape(e['book'])} · quoted {escape(e['quoted'])}", f'font:400 15px/1.5 {FONT};color:{TEXT}')
+        + p(escape(ahl_reason(e)), f'font:400 14px/1.5 {FONT};color:{MUTED}') + '<div style="padding-top:10px">'
+        + (button(e['link']['url'], e['link']['label'], True) if e['link']['url'] else '') + button(e['track_url'], 'I placed this', not e['link']['url']) + '</div>'
+        + (p(' · '.join(f'<a href="{escape(u)}" style="color:#0b6fa4">Open the {escape(s)} link</a>' for s, u in e['link']['alternates']),
+             f'font:400 13px/1.5 {FONT}') if e['link']['alternates'] else '') + '</div>' for e in looks)
+    return ('<tr><td style="background:#ffffff;padding:14px 24px 18px">'
+            + p('AHL prices worth a look · not picks', f'padding-bottom:6px;border-bottom:2px solid {INK};font:800 18px/1.3 {FONT};color:{TEXT}')
+            + p(escape(AHL_NOTE), f'padding-top:6px;font:400 13px/1.5 {FONT};color:{MUTED}') + cards + '</td></tr>')
+
+
+def text_body(card, entries, config, unsubscribe, test=False, looks=()):
     lines = []
     if test:
         lines += [f"TEST SEND of the {day_label(card['decision_date'])} card.", '']
@@ -348,6 +421,7 @@ def text_body(card, entries, config, unsubscribe, test=False):
                 lines.append(f"   {e['link']['label']}: {e['link']['url']}")
             lines += [f'   {state} link: {url}' for state, url in e['link']['alternates']]
             lines += [f"   I placed this: {e['track_url']}", '']
+    lines += ahl_text(looks)
     lines += notes(card)
     lines += ['', f"Full card and research: {config['site']}/briefing/#daily-picks",
               f"Responsible play: {config['site']}/terms.html#responsible-play",
@@ -429,7 +503,7 @@ def book_html(group):
             + '</td></tr>')
 
 
-def html_body(card, entries, config, unsubscribe, test=False):
+def html_body(card, entries, config, unsubscribe, test=False, looks=()):
     site, e_ = config['site'], escape
     link = 'color:#cfd6e0;text-decoration:underline'
     total = sum(e['stake'] for e in entries)
@@ -499,6 +573,7 @@ def html_body(card, entries, config, unsubscribe, test=False):
         + summary + '</td></tr>'
         + morning
         + ''.join(book_html(g) + ''.join(pick_html(e) for e in g['entries']) for g in by_book(entries))
+        + ahl_html(looks)
         + f'<tr><td style="background:#ffffff;padding:4px 24px 22px">'
         + ''.join(p(e_(n), f'padding-top:8px;font:400 14px/1.55 {FONT};color:#3a4252') for n in notes(card))
         + '</td></tr>'
@@ -529,10 +604,10 @@ def unsubscribe_url(config, token):
     return f"{config['site']}/email/unsubscribe.html?" + urlencode(dict(token=token))
 
 
-def message(card, config, unsubscribe, test=False):
+def message(card, config, unsubscribe, test=False, looks=()):
     entries = picks(card, config)
-    return dict(subject=subject(card, entries, test), html=html_body(card, entries, config, unsubscribe, test),
-                text=text_body(card, entries, config, unsubscribe, test),
+    return dict(subject=subject(card, entries, test), html=html_body(card, entries, config, unsubscribe, test, looks),
+                text=text_body(card, entries, config, unsubscribe, test, looks),
                 headers={'List-Unsubscribe': f'<{unsubscribe}>'})
 
 
@@ -596,15 +671,19 @@ def send(mail, key, env, post=requests.post):
 
 
 def run(now, *, card_path=None, config_path=CONFIG, expected=None, test=False, preview=None, env=None,
-        post=requests.post, http=requests, kind='morning'):
+        post=requests.post, http=requests, kind='morning', ahl_path=AHL):
     env = os.environ if env is None else env
     card = json.loads(Path(card_path or EDITIONS[kind]['card']).read_text())
     config = json.loads(Path(config_path).read_text())
     reason = None if test else skip_reason(card, now, expected, kind, config.get('incomplete_after_et'))
     if reason:
         return reason
+    try:
+        looks = ahl_looks(json.loads(Path(ahl_path).read_text()), config, now, reader_states(config.get('states'), card['decision_date']))
+    except (OSError, ValueError):
+        looks = []   # the card's email never waits on the AHL
     if preview:
-        Path(preview).write_text(message(card, config, unsubscribe_url(config, 'preview'), test)['html'])
+        Path(preview).write_text(message(card, config, unsubscribe_url(config, 'preview'), test, looks)['html'])
         return 'previewed'
     if not all(env.get(name) for name in SETTINGS):
         return 'not_configured'
@@ -612,8 +691,8 @@ def run(now, *, card_path=None, config_path=CONFIG, expected=None, test=False, p
     row = subscription(env, env['EDITORIAL_NOTIFY_EMAIL'], http)
     if row.get('subscribed') is not True:
         return 'unsubscribed'
-    mail = message(card, config, unsubscribe_url(config, row['token']), test)
-    print(link_summary(picks(card, config)))
+    mail = message(card, config, unsubscribe_url(config, row['token']), test, looks)
+    print(link_summary(picks(card, config)) + f'; AHL prices {len(looks)}')
     prefix = 'afternoon-picks' if kind == 'afternoon' else 'morning-card'
     # One incomplete-edition email per day: a later start that also ends incomplete
     # publishes another edition, which is not sent again. A start that finishes research
@@ -649,9 +728,10 @@ def main():
     parser.add_argument('--test', action='store_true', help='send the current card now, labeled as a test')
     parser.add_argument('--preview', metavar='HTML', help='write the email to a file instead of sending it')
     parser.add_argument('--kind', choices=sorted(EDITIONS), default='morning', help='which edition to email')
+    parser.add_argument('--ahl', default=AHL, metavar='JSON', help='the AHL feed to read (default: the checked-out copy)')
     args = parser.parse_args()
     try:
-        status = run(datetime.now(timezone.utc), expected=args.edition, test=args.test, preview=args.preview, kind=args.kind)
+        status = run(datetime.now(timezone.utc), ahl_path=args.ahl, expected=args.edition, test=args.test, preview=args.preview, kind=args.kind)
     except (RuntimeError, requests.RequestException, ValueError, KeyError) as error:
         raise SystemExit(f'Morning email failed: {error}. The card is published; nothing else changed.')
     # A test send exists to prove the setup, so anything short of a send fails it.

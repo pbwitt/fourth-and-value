@@ -357,6 +357,26 @@ class MorningEmailTests(unittest.TestCase):
             # One subscription covers both emails.
             self.assertEqual(http.get.call_args.kwargs['params']['list'], 'eq.morning_card')
 
+    def test_ahl_prices_are_listed_apart_from_the_picks(self):
+        now = datetime(2027, 1, 2, 13, tzinfo=timezone.utc)
+        def quote(book, label, a, b, **more):
+            return dict(book=book, label=label, market='spreads', line=-1.5, a=a, b=b, quoted_at='2027-01-02T12:55:00Z', suspect=False, best=[], **more)
+        game = dict(id='g1', start='2027-01-03T00:00:00Z', away='Belleville Senators', home='Hamilton Hammers', quotes=[
+            quote('pinnacle', 'Pinnacle', 185, -215, reference=True),
+            quote('ballybet', 'Bally Bet', 205, -270, link_a=dict(url='https://play.ballybet.com/sports#event/1', level='event'))])
+        feed = dict(last_success_at='2027-01-02T12:56:00Z', games=[game])
+        looks = email.ahl_looks(feed, CONFIG, now, ['md'])
+        self.assertEqual(['Belleville Senators -1.5 puck line'], [e['title'] for e in looks])
+        mail = email.message(card(), CONFIG, UNSUBSCRIBE, looks=looks)
+        for body in (mail['html'], mail['text']):
+            self.assertIn('not picks', body.lower())
+            self.assertIn('https://play.ballybet.com/sports#event/1', body)
+            self.assertIn('/ahl/?bet=g1', body)
+        self.assertEqual(mail['subject'], email.message(card(), CONFIG, UNSUBSCRIBE)['subject'], 'AHL prices are not counted as picks')
+        self.assertEqual([], email.ahl_looks(feed, CONFIG, now.replace(hour=17), ['md']), 'old prices are left out')
+        self.assertEqual([], email.ahl_looks(dict(feed, games=[dict(game, start='2027-01-04T00:00:00Z')]), CONFIG, now, ['md']), 'not today')
+        self.assertEqual([], email.ahl_looks(dict(error='x'), CONFIG, now, ['md']))
+
 
 if __name__ == '__main__':
     unittest.main()

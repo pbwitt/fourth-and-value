@@ -41,7 +41,7 @@
   // The short label a feed gives a team: "NYR", else its short or full name.
   const teamCode = t => (t && (t.abbrev || t.short || t.name)) || null;
 
-  const STATE_RANK = { live: 0, pre: 1, final: 2, off: 3 };
+  const STATE_RANK = { live: 0, pre: 1, unscored: 2, final: 2, off: 3 };
 
   function findGame(bet, games) {
     const home = bet.team_home, away = bet.team_away, m = (x, t) => teamMatches(x, t, bet.league);
@@ -235,6 +235,7 @@
     const g = !fromBox ? game : box.game.elapsed == null && box.game.state === game.state ? { ...box.game, elapsed: game.elapsed } : box.game;
     const base = { status: g.state, game: g, gameKey: `${g.league}:${g.id}` };
     if (g.state === 'off') return { ...base, tone: 'off', label: g.detail || 'Postponed' };
+    if (g.state === 'unscored') return { ...base, tone: 'pre', label: `No live ${g.league} scores · use Edit to enter the result after the game` };
     if (g.state === 'pre') return { ...base, tone: 'pre', label: `Starts ${timeLabel(g.start)}`.trim() };
     const spec = marketSpec(bet.league, bet.market_type);
     const final = g.state === 'final';

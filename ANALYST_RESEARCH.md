@@ -367,6 +367,21 @@ and source validation. Editorial targets 08:30 ET and closes automatic writing
 at noon; hourly maintenance and approved-post publication continue. NBA
 integration into the coordinated sports refresh remains future work.
 
+### AHL bets and the owner email
+
+- `scripts/ahl/refresh.py` asks for bet links (free). The AHL page's "Prices worth a look"
+  have Track bet buttons, each game links to the Bet Tracker form, and
+  `docs/ahl/data/schedule.json` supplies that form's games.
+- No automatic results: on January 1, 2027 The Odds API listed AHL games in `/scores` but
+  no scores, and the league's terms bar automated use of its feed. The grader skips the AHL
+  (`no results source`) and the reader settles each bet with Edit.
+- `closing-lines` closes AHL bets by naming the AHL books, since most are outside the `us`
+  region: one credit per market, only for games with a tracked bet.
+- Morning and afternoon owner emails add today's AHL prices worth a look when the AHL feed
+  is under three hours old. They are labeled "not picks", suggest no stake and never cause
+  an email to be sent. The workflows read the newest feed from `main`, because the AHL
+  refresh is its own run.
+
 ### Owner morning email
 
 After `Verify this exact edition is live` passes, `scripts/morning_email.py` emails

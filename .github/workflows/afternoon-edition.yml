@@ -119,7 +119,11 @@ jobs:
           EDITORIAL_NOTIFY_EMAIL: ${{ secrets.EDITORIAL_NOTIFY_EMAIL }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY || secrets.UPABASE_SERVICE_ROLE_KEY }}
-        run: python scripts/morning_email.py --kind afternoon --edition "$EXPECTED_EDITION"
+        # The AHL refresh is its own run, so read its newest published prices.
+        run: |
+          ahl="$RUNNER_TEMP/ahl.json"
+          git fetch -q origin main && git show origin/main:docs/ahl/data/latest.json > "$ahl" || rm -f "$ahl"
+          python scripts/morning_email.py --kind afternoon --edition "$EXPECTED_EDITION" --ahl "$ahl"
       # The closing-lines function prices each registered pick in the minutes before its
       # game, sharing snapshots with tracked bets, for the weekly closing-line report card.
       - name: Register the afternoon picks for closing prices
