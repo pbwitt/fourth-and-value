@@ -16,6 +16,7 @@ WORKFLOWS={
  'afternoon-refresh.yml':('Afternoon market refresh','Refresh NHL and MLB prices, lineups and forecasts before evening games. Each sport refreshes once per afternoon: a backup start skips a sport already refreshed after 4 p.m., and no automatic start runs after midnight. Then starts the afternoon picks edition.'),
  'afternoon-edition.yml':('Afternoon picks edition','After the afternoon refresh: price-check each morning pick at the new prices and publish new picks from them, reviewed within what the morning left of the daily research allowance. No discovery or targeted searches; markets on the morning card are left out. Publishes only between 4 and 7 p.m.; emails the owner when there is a new pick or a morning pick no longer qualifies.'),
  'nhl-daily.yml':('NHL data and models','Refresh regular-season statistics and prices, run inference, publish all qualifying candidates. After a validated refresh, regrade NHL Market Analytics from saved pregame snapshots and grade archived cross-market checks (descriptive research only; not an input to picks). Oct 4–10, 2026: also price anytime-scorer and alternate shots/points lines for games within 24 hours and grade them as a research test that never feeds picks. Later refresh can capture newly posted props.'),
+ 'ahl-daily.yml':('AHL odds page','Collect American Hockey League moneylines, puck lines and totals and rebuild the price-comparison page. No model, research or picks; AHL never enters Top Picks or Market Watch. Runs separately, so a failure does not affect any edition.'),
  'editorial-watchdog.yml':('Article recovery monitor','Checks missing article delivery during the morning writing window, with an extra check after the 8:30 a.m. target; no paid writing without fresh model inputs.'),
  'analyst-daily.yml':('Top Picks discovery and review','Runs once after the morning feeds finish, or as an explicit operator test. The afternoon edition is its only later research.')}
 
@@ -54,6 +55,7 @@ def render():
             schedule='daily: 7:05 a.m. via morning workflow; recovery at 7:35, 8:05, 8:35<br>'+schedule
         if name in ('nhl-daily.yml','mlb-daily.yml'):
             schedule+='daily: 4:30 p.m. via afternoon market refresh'
+        if name=='ahl-daily.yml':schedule='daily: after the 7:05 a.m. and 4:30 p.m. NHL refreshes finish; skipped when AHL prices are under three hours old'
         if name=='afternoon-refresh.yml':schedule='Primary: daily 4:30 p.m., started by the Supabase timer<br>Backup GitHub schedule (often late):<br>'+schedule
         if name=='editorial-daily.yml':schedule='Primary: after morning sports refreshes<br>Recovery / maintenance checks:<br>'+schedule
         if name=='editorial-watchdog.yml':schedule+='; also after scheduled Morning Picks completes'

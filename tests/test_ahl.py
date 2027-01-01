@@ -1,0 +1,174 @@
+"""AHL price comparison: suspect prices, best prices, spending and publishing guards."""
+import json
+import re
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+from ahl import refresh, site
+from odds_budget import OPTIONAL, CreditBudget
+from seo_check import audit
+
+NOW = datetime(2026, 12, 19, 23, 30, tzinfo=timezone.utc)   # 6:30 p.m. EST
+
+
+def event(books, start='2026-12-20T21:00:00Z', away='Springfield', home='Charlotte', id='e1'):
+    return dict(id=id, sport_key=refresh.SPORT, commence_time=start, away_team=away, home_team=home, bookmakers=[
+        dict(key=name.lower(), title=name, last_update='2026-12-19T23:29:00Z', markets=markets) for name, markets in books])
+
+
+def ml(a, b, away='Springfield', home='Charlotte'):
+    return dict(key='h2h', outcomes=[dict(name=home, price=b), dict(name=away, price=a)])
+
+
+def total(line, over, under):
+    return dict(key='totals', outcomes=[dict(name='Over', price=over, point=line), dict(name='Under', price=under, point=line)])
+
+
+def board(*books):
+    return {q['label']: q for q in refresh.compare(refresh.quotes(event(books), NOW))}
+
+
+class Response:
+    ok, status_code = True, 200
+
+    def __init__(self, payload, cost=0):
+        self.payload, self.headers = payload, {'x-requests-remaining': '19000', 'x-requests-last': str(cost)}
+
+    def json(self):
+        return self.payload
+
+
+class Session:
+    def __init__(self, events, odds):
+        self.replies, self.calls = dict(events=events, odds=odds), []
+
+    def get(self, url, params, timeout):
+        kind = url.rsplit('/', 1)[1]
+        self.calls.append((kind, params))
+        return Response(self.replies[kind], 6 if kind == 'odds' else 0)
+
+
+class PriceTests(unittest.TestCase):
+    def test_live_price_on_a_rematch_is_suspect_and_never_best(self):
+        q = board(('theScore Bet', [ml(1800, -5000)]), ('Bally Bet', [ml(114, -159)]),
+                  ('betPARX', [ml(114, -159)]), ('BetRivers', [ml(112, -162)]))
+        self.assertTrue(q['theScore Bet']['suspect'])
+        self.assertEqual(q['theScore Bet']['best'], [])
+        self.assertEqual((q['Bally Bet']['best'], q['betPARX']['best'], q['BetRivers']['best']), (['a', 'b'], ['a', 'b'], []))
+
+    def test_ordinary_gap_is_kept(self):
+        q = board(('theScore Bet', [ml(150, -190)]), ('Bally Bet', [ml(120, -165)]), ('BetRivers', [ml(118, -167)]))
+        self.assertFalse(any(x['suspect'] for x in q.values()))
+        self.assertEqual((q['theScore Bet']['best'], q['Bally Bet']['best']), (['a'], ['b']))
+
+    def test_two_books_or_an_even_split_trusts_neither(self):
+        q = board(('A', [ml(1800, -5000)]), ('B', [ml(114, -159)]))
+        self.assertTrue(all(x['suspect'] and not x['best'] for x in q.values()))
+        q = board(('A', [ml(300, -400)]), ('B', [ml(300, -400)]), ('C', [ml(114, -159)]), ('D', [ml(114, -159)]))
+        self.assertTrue(all(x['suspect'] for x in q.values()))
+
+    def test_one_book_and_different_lines_are_not_compared(self):
+        q = board(('A', [total(6.5, 105, -135)]), ('B', [total(5.5, -129, -108)]), ('C', [total(5.5, -125, -110)]))
+        self.assertEqual((q['A']['best'], q['A']['suspect']), ([], False))
+        self.assertEqual((q['B']['best'], q['C']['best']), (['b'], ['a']))
+
+    def test_incomplete_or_stale_markets_are_dropped(self):
+        lone = dict(key='h2h', outcomes=[dict(name='Charlotte', price=-150)])
+        mismatched = dict(key='spreads', outcomes=[dict(name='Springfield', price=100, point=1.5), dict(name='Charlotte', price=-120, point=1.5)])
+        stale = dict(ml(120, -140), last_update='2026-12-18T12:00:00Z')
+        self.assertEqual(board(('A', [lone]), ('B', [mismatched]), ('C', [stale]), ('D', [ml(0, -140)])), {})
+
+    def test_started_games_drop_and_rematches_link(self):
+        listed = refresh.games([event([], id='live', start='2026-12-19T21:00:00Z'), event([], id='sat'),
+                                event([], id='sun', start='2026-12-21T00:00:00Z', away='Charlotte', home='Springfield')], NOW)
+        self.assertEqual([g['id'] for g in listed], ['sat', 'sun'])
+        self.assertEqual(listed[0]['rematches'], ['2026-12-21T00:00:00Z'])
+
+
+class SpendingTests(unittest.TestCase):
+    def client(self, events, odds, balance=19000):
+        budget = CreditBudget(label='AHL', tier=OPTIONAL, clock=lambda: NOW)
+        session = Session(events, odds)
+        client = refresh.Client('SECRET', budget, session)
+        return client, session
+
+    def test_one_paid_request_only_when_games_are_upcoming(self):
+        games = [event([('A', [ml(114, -159)])])]
+        client, session = self.client(games, games)
+        state, _ = refresh.refresh(client, NOW)
+        self.assertEqual([k for k, _ in session.calls], ['events', 'odds'])
+        self.assertEqual((state['status'], client.budget.spent), ('ready', 6))
+        client, session = self.client([], [])
+        self.assertEqual(refresh.refresh(client, NOW)[0]['status'], 'waiting_for_markets')
+        self.assertEqual([k for k, _ in session.calls], ['events'])
+
+    def test_core_reserve_refuses_the_paid_request(self):
+        client, session = self.client([event([])], [])
+        with patch.object(Response, '__init__', lambda self, p, cost=0: self.__dict__.update(payload=p, headers={'x-requests-remaining': '100'})):
+            with self.assertRaises(refresh.FeedError):
+                refresh.refresh(client, NOW)
+        self.assertEqual([k for k, _ in session.calls], ['events'])
+
+    def test_errors_never_reveal_the_key(self):
+        class Broken:
+            def get(self, url, params, timeout):
+                raise refresh.requests.ConnectionError(f'{url}?apiKey={params["apiKey"]}')
+        with self.assertRaises(refresh.FeedError) as caught:
+            refresh.Client('SECRET', session=Broken()).get('events')
+        self.assertNotIn('SECRET', str(caught.exception))
+
+    def test_recent_success_is_reused(self):
+        self.assertTrue(refresh.recently_refreshed(dict(last_success_at=refresh.iso(NOW - timedelta(minutes=30))), NOW))
+        self.assertFalse(refresh.recently_refreshed(dict(last_success_at=refresh.iso(NOW - timedelta(hours=9))), NOW))
+        self.assertFalse(refresh.recently_refreshed({}, NOW))
+
+    def test_failure_keeps_earlier_prices_and_their_time(self):
+        saved = refresh.snapshot([event([('A', [ml(114, -159)])])], NOW)
+        with tempfile.TemporaryDirectory() as tmp:
+            feed = Path(tmp) / 'latest.json'
+            feed.write_text(json.dumps(saved))
+            with patch.object(refresh, 'FEED', feed), patch.object(site, 'PAGE', site.PAGE), patch.object(site, 'build'), \
+                 patch.object(refresh, 'Client', side_effect=refresh.FeedError('down')), patch('sys.argv', ['refresh', '--force']):
+                self.assertEqual(refresh.main(), 1)
+            after = json.loads(feed.read_text())
+        self.assertEqual((after['status'], after['last_success_at'], after['games']), ('feed_error', saved['last_success_at'], saved['games']))
+        self.assertIn('latest check failed', site.render(after))
+
+
+class PageTests(unittest.TestCase):
+    def test_page_is_eastern_escaped_and_meets_seo_policy(self):
+        state = refresh.snapshot([event([('A&B', [ml(1800, -5000)]), ('C', [ml(114, -159)]), ('D', [ml(112, -160)])])], NOW)
+        html = site.render(state)
+        self.assertEqual(audit('ahl/index.html', html), [])
+        self.assertIn('4:00 PM EST', html)
+        self.assertIn('Sunday, December 20', html)
+        self.assertNotIn('UTC', html)
+        self.assertIn('A&amp;B', html)
+        self.assertRegex(html, r'\+1800 · check with book')
+        self.assertIn('fv-betting-notice', html)
+
+    def test_empty_states_render(self):
+        for state in (refresh.snapshot([], NOW), dict(status='not_checked', last_success_at=None, games=[])):
+            self.assertIn('No upcoming AHL games', site.render(state))
+
+
+class WorkflowTests(unittest.TestCase):
+    def test_ahl_runs_separately_after_nhl_and_blocks_nothing(self):
+        for name, gate in (('morning-picks.yml', "needs.gate.outputs.refresh == 'true'"), ('afternoon-refresh.yml', "needs.gate.outputs.nhl == 'true'")):
+            source = (ROOT / '.github/workflows' / name).read_text()
+            job = re.search(r'\n  ahl:\n(.*?)(?=\n  \w|\n\n|\Z)', source, re.S)[1]
+            self.assertIn('needs: [gate, nhl]', job)
+            self.assertIn(gate, job)
+            self.assertIn('continue-on-error: true', job)
+            self.assertIn('gh workflow run ahl-daily.yml --ref main', job)
+            self.assertFalse(re.search(r'needs: \[[^\]]*\bahl\b', source), name)
+
+
+if __name__ == '__main__':
+    unittest.main()

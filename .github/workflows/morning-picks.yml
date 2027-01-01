@@ -86,6 +86,20 @@ jobs:
       replace_card: ${{ inputs.replace_card || false }}
       refresh_results: '{"NFL":"${{ needs.gate.outputs.refresh == ''true'' && needs.gate.outputs.refresh_nfl == ''false'' && ''reused_fresh'' || needs.nfl.result }}","MLB":"${{ needs.mlb.result }}","NHL":"${{ needs.nhl.result }}","NBA":"${{ needs.gate.outputs.refresh == ''true'' && needs.gate.outputs.refresh_nba == ''false'' && ''reused_fresh'' || needs.nba.result }}"}'
     secrets: inherit
+  # Price comparison page only. Dispatched as its own run, so it cannot fail or delay the card.
+  ahl:
+    needs: [gate, nhl]
+    if: always() && !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.refresh == 'true' && !inputs.test_edition
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start the AHL odds update after the NHL refresh
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run ahl-daily.yml --ref main
   # Record only: Pinnacle prices for the Step 2c refit. It runs beside research and
   # never feeds the card; a failure is a warning, not a failed edition.
   pinnacle:

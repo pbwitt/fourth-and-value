@@ -1,0 +1,76 @@
+name: AHL Odds Update
+
+# Price comparison only: no model, no picks. Started by Morning Picks Edition and Afternoon
+# Market Refresh once their NHL refresh finishes. It is dispatched as its own run, so an AHL
+# failure can never fail or delay the morning card or the afternoon edition.
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Refresh even if the published prices are under three hours old
+        type: boolean
+        default: false
+
+concurrency:
+  group: ahl-refresh
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pages: write
+
+jobs:
+  update-ahl:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests==2.32.5
+      - name: Verify AHL price checks
+        run: python -m unittest discover -s tests -p 'test_ahl.py'
+      - name: Refresh AHL prices
+        id: refresh
+        continue-on-error: true
+        env:
+          ODDS_API_KEY: ${{ secrets.NHL_ODDS_API_KEY || secrets.ODDS_API_KEY }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          args=()
+          if [ "$FORCE" = 'true' ]; then args+=(--force); fi
+          python scripts/ahl/refresh.py "${args[@]}"
+      - name: Publish the AHL page and feed status
+        id: publish
+        run: |
+          git config user.name 'GitHub Actions Bot'
+          git config user.email 'actions@github.com'
+          git add docs/ahl/ artifacts/ahl/
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'AHL: refresh odds page'
+          for attempt in 1 2 3; do
+            if ! git pull --rebase origin main; then
+              git rebase --abort || true
+              echo '::error::Concurrent AHL edit needs review; prices were not published.'
+              exit 1
+            fi
+            if git push origin HEAD:main; then
+              echo 'pushed=true' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
+      - name: Rebuild public site
+        if: steps.publish.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # A commit made with GITHUB_TOKEN does not automatically rebuild Pages.
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --jq .status
+      - name: Report a failed price check
+        if: steps.refresh.outcome == 'failure'
+        run: exit 1
