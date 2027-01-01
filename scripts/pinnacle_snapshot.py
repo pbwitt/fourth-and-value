@@ -1,6 +1,6 @@
 """Record-only Pinnacle snapshot, taken after the morning sports refreshes.
 
-Our feeds request regions=us, so the market blend has never seen Pinnacle. Each
+Our feeds request US books only, so the market blend has never seen Pinnacle. Each
 morning this records Pinnacle's game lines and the props our feeds request, for the
 events in our own feeds that start within 36 hours, so the split between Pinnacle and
 the US-book median can be fitted against graded results (docs/model-improvement-plan.md,

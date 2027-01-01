@@ -90,13 +90,13 @@ class OddsLinksTests(unittest.TestCase):
                                                  link='https://{state}.betrivers.com/#event/9?coupon=single|1|'),
                                             dict(name='Under', description='Blake Corum', point=1.5, price=-190)])])])
         with patch.object(nfl_fetch, 'req_json', return_value=payload) as req, patch.object(nfl_fetch.BUDGET, 'ensure'):
-            rows = nfl_fetch.fetch_event_props('key', 'americanfootball_nfl', 'g', ['player_receptions'], 'us', 8, 0)
+            rows = nfl_fetch.fetch_event_props('key', 'americanfootball_nfl', 'g', ['player_receptions'], nfl_fetch.PROP_BOOKS, 8, 0)
         self.assertIn('&includeLinks=true&', req.call_args.args[0])
         self.assertEqual([(r['name'], r['bet_link_level']) for r in rows], [('Over', 'bet'), ('Under', 'event')])
         self.assertTrue(rows[0]['bet_link'].endswith('coupon=single|1|'))
         with patch.object(nfl_fetch, 'req_json', side_effect=[{'__422__': True, 'body': 'x'}, payload]) as req, \
                 patch.object(nfl_fetch.BUDGET, 'ensure'):
-            rows = nfl_fetch.fetch_event_props('key', 'americanfootball_nfl', 'g', ['player_receptions'], 'us', 8, 0)
+            rows = nfl_fetch.fetch_event_props('key', 'americanfootball_nfl', 'g', ['player_receptions'], nfl_fetch.PROP_BOOKS, 8, 0)
         self.assertNotIn('includeLinks', req.call_args.args[0], 'a refusal is retried without links')
         self.assertEqual(len(rows), 2)
 

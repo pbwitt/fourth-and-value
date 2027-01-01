@@ -16,6 +16,7 @@ from scipy.stats import poisson
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from nba.pipeline import OddsClient as BaseOddsClient, CreditFloorError, FeedError, flatten as base_flatten, iso, normal_name, read_json, save_json, timestamp
+from odds_budget import PROP_BOOKS
 from nhl.v2.pricing import compare, settlement_basis
 from nhl.v2.data import history_day
 
@@ -229,14 +230,14 @@ def refresh(client, now, games, history):
         extra = ladders.wanted(event, now)
         markets = list(PROPS) + (list(ladders.MARKETS) if extra else [])
         try:
-            prop = client.get(f"events/{event['id']}/odds", regions='us', markets=','.join(markets), oddsFormat='american')
+            prop = client.get(f"events/{event['id']}/odds", bookmakers=PROP_BOOKS, markets=','.join(markets), oddsFormat='american')
         except FeedError as error:
             if not extra or isinstance(error, CreditFloorError):
                 raise
             # The research markets must never cost the published props: ask again without them.
             print('NHL milestone markets refused; requesting the standard props only', file=sys.stderr)
             extra = False
-            prop = client.get(f"events/{event['id']}/odds", regions='us', markets=','.join(PROPS), oddsFormat='american')
+            prop = client.get(f"events/{event['id']}/odds", bookmakers=PROP_BOOKS, markets=','.join(PROPS), oddsFormat='american')
         if not isinstance(prop, dict) or prop.get('id') != event['id'] or not regular_events([prop], games):
             raise FeedError('NHL prop odds response did not match the regular-season event')
         prop['nhl_game_id'] = event['nhl_game_id']

@@ -33,6 +33,12 @@ CORE_DAILY = 550
 RUN_CAP = 2000
 CORE, OPTIONAL = 'core', 'optional'
 UNKNOWN_BALANCE_MAX = 50   # the most one request may cost before the balance is known
+# Player props name their books (owner's decision, January 1, 2027): ten named books bill as
+# one region, so this costs what regions=us did and adds Bally Bet and theScore Bet, which
+# are outside 'us'. BetUS, LowVig, MyBookie and Circa, which post few or no props, are out.
+# Game lines still request regions=us.
+PROP_BOOKS = ('draftkings,fanduel,betmgm,williamhill_us,betrivers,fanatics,bovada,betonlineag,'
+              'ballybet,espnbet')
 SPORTS_URL = 'https://api.the-odds-api.com/v4/sports'   # free; reports the balance
 
 
@@ -67,7 +73,7 @@ def _limit(name, default, stricter):
 def estimate_cost(path, params=None):
     """Upper bound on one request's cost from the documented Odds API rules.
 
-    Event lists and the sports list are free; odds cost markets x regions; scores
+    Event lists and the sports list are free; odds cost markets x regions (ten named books = one region); scores
     cost 1 (2 with daysFrom); historical odds cost 10x and historical events 1.
     """
     params = params or {}
@@ -80,7 +86,9 @@ def estimate_cost(path, params=None):
     if path.endswith('/scores'):
         return 2 if params.get('daysFrom') else 1
     markets = len([m for m in str(params.get('markets') or 'h2h').split(',') if m.strip()]) or 1
-    regions = len([r for r in str(params.get('regions') or 'us').split(',') if r.strip()]) or 1
+    books = len([b for b in str(params.get('bookmakers') or '').split(',') if b.strip()])
+    # Named books replace regions, and each group of ten (or part of one) bills as a region.
+    regions = -(-books // 10) or len([r for r in str(params.get('regions') or 'us').split(',') if r.strip()]) or 1
     return markets * regions * (10 if historical else 1)
 
 

@@ -36,7 +36,7 @@ def settlement_rules():
         f"<tr><td>{escape(names.get(book, book))}</td><td>{cell(rule, 'game')}</td><td>{cell(rule, 'player')}</td>"
         f"<td>{source(rule)}</td></tr>"
         for book, rule in books.items())
-    pending = ''.join(f"<li>{escape(book.title())}: {escape(note)}</li>" for book, note in cfg.get('pending', {}).items())
+    pending = ''.join(f"<li>{escape(names.get(book, book.title()))}: {escape(note)}</li>" for book, note in cfg.get('pending', {}).items())
     return (f'<section class="panel" id="settlement-rules"><h2>Sportsbook rules we rely on</h2>'
             f'<p>Two prices are only comparable when the books grade the bet the same way. This is our reading of each '
             f'book&rsquo;s published hockey rules, last checked {checked}, except where marked assumed. It covers standard '

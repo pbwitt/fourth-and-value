@@ -16,7 +16,7 @@ from pathlib import Path
 import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from odds_budget import CORE, CreditBudget, CreditFloorReached
+from odds_budget import CORE, PROP_BOOKS, CreditBudget, CreditFloorReached, estimate_cost
 from odds_links import link_fields
 
 # Core refresh for the morning card: may spend the shared balance to zero; per-run cap
@@ -115,15 +115,14 @@ def filter_events_to_week(events: List[Dict[str, Any]], start, end) -> List[Dict
     return out
 
 def fetch_event_props(api_key: str, sport_key: str, event_id: str,
-                      markets: List[str], regions: str, chunk: int, sleep: float) -> List[Dict[str, Any]]:
+                      markets: List[str], bookmakers: str, chunk: int, sleep: float) -> List[Dict[str, Any]]:
     rows: List[Dict[str, Any]] = []
-    region_count = len([r for r in regions.split(",") if r.strip()]) or 1
     for mchunk in chunks(markets, chunk):
-        BUDGET.ensure(len(mchunk) * region_count)
+        BUDGET.ensure(estimate_cost(f"sports/{sport_key}/events/{event_id}/odds", {"markets": ",".join(mchunk), "bookmakers": bookmakers}))
         markets_param = ",".join(mchunk)
         url = (
             f"https://api.the-odds-api.com/v4/sports/{sport_key}/events/{event_id}/odds"
-            f"?regions={regions}&oddsFormat=american&markets={markets_param}&includeLinks=true&apiKey={api_key}"
+            f"?bookmakers={bookmakers}&oddsFormat=american&markets={markets_param}&includeLinks=true&apiKey={api_key}"
         )
         data = req_json(url)
         if isinstance(data, dict) and data.get("__422__"):
@@ -171,7 +170,7 @@ def main():
     ap.add_argument("--week",   type=int, default=None, help="Optional; kept for Makefile compatibility.")
     ap.add_argument("--api_key", default=None)
     ap.add_argument("--sport_key", default="americanfootball_nfl")
-    ap.add_argument("--regions", default="us")
+    ap.add_argument("--bookmakers", default=PROP_BOOKS, help="Up to ten bill as one region.")
     ap.add_argument("--markets", default=",".join(DEFAULT_MARKETS))
     ap.add_argument("--chunk", type=int, default=8, help="Markets per request (6–10 is good).")
     ap.add_argument("--sleep", type=float, default=0.0, help="Sleep seconds between market chunks.")
@@ -180,7 +179,7 @@ def main():
 
     api_key = get_api_key(args.api_key)
     markets = [m.strip() for m in args.markets.split(",") if m.strip()]
-    print(f"[info] season={args.season} week={args.week} sport={args.sport_key} regions={args.regions} "
+    print(f"[info] season={args.season} week={args.week} sport={args.sport_key} bookmakers={args.bookmakers} "
           f"markets={len(markets)} out={args.out}")
 
     events = fetch_events(api_key, args.sport_key)
@@ -204,7 +203,7 @@ def main():
             ev_id = ev.get("id")
             if not ev_id:
                 continue
-            rows = fetch_event_props(api_key, args.sport_key, ev_id, markets, args.regions, args.chunk, args.sleep)
+            rows = fetch_event_props(api_key, args.sport_key, ev_id, markets, args.bookmakers, args.chunk, args.sleep)
             if rows:
                 all_rows.extend(rows)
             if i % 10 == 0:
