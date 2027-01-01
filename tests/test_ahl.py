@@ -98,6 +98,18 @@ class PriceTests(unittest.TestCase):
         self.assertEqual(refresh.flags(rows(quoted_at=refresh.iso(NOW - timedelta(hours=2)))), [])
         self.assertEqual(refresh.flags(rows()[:1]), [], 'no Pinnacle, no flag')
 
+    def test_standout_prices_are_explained_and_filterable(self):
+        made = event([('Pinnacle', [ml(105, -115)]), ('A', [ml(120, -150)]), ('B', [ml(100, -130)])])
+        html = site.render(refresh.snapshot([made], NOW))
+        self.assertIn('which makes +110 a fair price', html)
+        self.assertIn('A pays +120, which needs to win only 45.5% of the time', html)
+        self.assertIn('Other US books: +100 at B.', html)
+        self.assertIn('not proven picks', html)
+        self.assertIn('data-flagged', html)
+        plain = site.render(refresh.snapshot([event([('Pinnacle', [ml(105, -115)]), ('A', [ml(100, -130)])])], NOW))
+        self.assertIn('id="ahl-none">No US price beats Pinnacle', plain)
+        self.assertNotIn(' data-flagged>', plain)
+
     def test_incomplete_or_stale_markets_are_dropped(self):
         lone = dict(key='h2h', outcomes=[dict(name='Charlotte', price=-150)])
         mismatched = dict(key='spreads', outcomes=[dict(name='Springfield', price=100, point=1.5), dict(name='Charlotte', price=-120, point=1.5)])
