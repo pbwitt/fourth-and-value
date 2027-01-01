@@ -290,7 +290,7 @@ def render(state, ledger=None):
     board = board or '<div class="empty">No upcoming AHL games are listed right now.</div>'
     html = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(TITLE)}</title>
 {metadata(PAGE, TITLE, DESCRIPTION)}
-<link rel="stylesheet" href="/assets/site.css"><link rel="icon" href="/assets/logo.svg"><style>{STYLE}</style></head><body><a class="skip-link" href="#main">Skip to content</a><div id="nav-root"></div><script src="/nav.js?v=53"></script>
+<link rel="stylesheet" href="/assets/site.css"><link rel="icon" href="/assets/logo.svg"><style>{STYLE}</style></head><body><a class="skip-link" href="#main">Skip to content</a><div id="nav-root"></div><script src="/nav.js?v=54"></script>
 <main class="wrap" id="main"><p class="eyebrow">American Hockey League</p><h1>AHL odds</h1>
 <p>We compare US sportsbooks with Pinnacle, a book known for accurate odds, and list the US prices that pay more than they should. Every game’s best prices are below.</p>
 {status_html(state)}

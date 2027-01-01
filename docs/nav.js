@@ -72,6 +72,9 @@
   .fv-social-footer{max-width:1200px;margin:40px auto 0;padding:20px 24px 32px;border-top:1px solid var(--nav-border);color:var(--nav-fg-dim);font-size:14px;}
   .fv-social-footer a{color:#93c5fd;}
 
+  /* A sport with one page: same size as the dropdown labels beside it */
+  .fv-links a.fv-sport-link{font-size:inherit;white-space:nowrap;}
+
   /* Sport dropdowns */
   .fv-sport-dropdown{position:relative;}
   .fv-sport-toggle{border:0;background:transparent;color:var(--nav-fg-dim);font:inherit;padding:10px;min-height:44px;border-radius:8px;cursor:pointer;user-select:none;display:flex;align-items:center;gap:4px;}
@@ -211,9 +214,9 @@
         { href: `${base}/nhl/arbitrage.html`, label: 'Arbitrage' },
         { href: `${base}/markets/?sport=nhl`, label: 'Market Analytics' },
         { href: `${base}/nhl/methods.html`, label: 'NHL Methods' },
-        { href: `${base}/ahl/`, label: 'AHL Odds' },
       ]
     },
+    { type: 'link', href: `${base}/ahl/`, label: 'AHL 🏒', className: 'fv-sport-link' },
     {
       type: 'dropdown',
       label: 'NBA 🏀',
@@ -278,6 +281,7 @@
       const a = document.createElement('a');
       a.href = item.href;
       a.textContent = item.label;
+      if (item.className) a.className = item.className;
       if (item.external) {
         a.target = '_blank';
         a.rel = 'noopener';
