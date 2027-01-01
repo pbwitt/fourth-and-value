@@ -91,8 +91,8 @@
   // blend with). The model must give the side at least the market's chance: a better
   // price alone is a Market Watch signal, not a pick. Expected value refunds pushes.
   // NBA gets the NHL weight its shadow grade scores (scripts/nba/grade_shadow.py). From
-  // policy morning-edition-7 its player props enter collect(); game lines stay out (below).
-  const BLEND={version:'market-blend-3',weights:{NFL:.10,NHL:.10,MLB:.25,MLB_game:.10,NBA:.10},minEV:.01,highEV:.03,maxEV:.30,minBooks:2};
+  // policy morning-edition-7 its player props enter collect(); game lines follow pinnacleBlend().
+  const BLEND={version:'market-blend-4',weights:{NFL:.10,NHL:.10,MLB:.25,MLB_game:.10,NBA:.10},minEV:.01,highEV:.03,maxEV:.30,minBooks:2};
   const GAME_MARKETS=['h2h','spreads','totals'];
   // Sports on the card, in collect() and summary order. NBA joined with policy morning-edition-7.
   const SPORTS=['NFL','MLB','NHL','NBA'];
@@ -111,6 +111,28 @@
     const ev=(1-(c.push??0))*(final*decimal(r.price)-1);
     return {status:ev>=BLEND.minEV?'qualifies':'below_threshold',confidence:ev>=BLEND.highEV?'high':ev>=BLEND.minEV?'moderate':null,
       version:BLEND.version,weight,model,market:c.market,books:c.books,line_books:lineBooks,final,ev,threshold:BLEND.minEV};
+  }
+  // NHL and NBA game lines (policy morning-edition-9): Pinnacle's no-vig chance at the exact line is
+  // the probability, the offered price must beat it by the 1% floor on its own, and our model must
+  // agree (give the side at least that chance) but adds no weight. Replayed on 79 mornings from
+  // October 15, 2026 to January 1, 2027, picks that only the model lifted over the floor lost
+  // money and value by game time (docs/model-improvement-plan.md). The price comes from
+  // /briefing/game-lines.json, taken just before the edition; without a current one a game line
+  // is never a pick. Player props, NFL and MLB keep the blend above.
+  const PINNACLE_GAMES=['NHL','NBA'],PINNACLE_AGE=90*MINUTE,PINNACLE_MAX=.10;   // above 10% is more likely a stale or mistaken price
+  const pinnaclePriced=r=>PINNACLE_GAMES.includes(r.sport)&&GAME_MARKETS.includes(r.market);
+  function pinnacleBlend(r,feed,now) {
+    const c=comparison(r),ref=pinnacleIndex(feed,day(now)),p=pinnacleFor(r,ref);
+    if(c.model===null)return {status:'no_model'};
+    if(p?.status!=='posted'||!recent(p.checked_at,now,PINNACLE_AGE)||Math.abs(stamp(r.quoted_at)-stamp(p.checked_at))>PINNACLE_AGE)
+      return {status:'no_pinnacle',model:c.model,books:c.books};
+    if(c.market===null||c.books+1<BLEND.minBooks)return {status:'thin_market',model:c.model,market:p.probability,books:c.books};
+    const base={version:BLEND.version,weight:0,market_source:'pinnacle',market_checked_at:p.checked_at,model:c.model,market:p.probability,books:c.books,line_books:c.books+1};
+    if(c.model<p.probability)return {status:'model_below_market',...base};
+    const ev=(1-(c.push??0))*(p.probability*decimal(r.price)-1);
+    if(ev>PINNACLE_MAX)return {status:'price_outlier',...base,ev};
+    return {status:ev>=BLEND.minEV?'qualifies':'below_threshold',confidence:ev>=BLEND.highEV?'high':ev>=BLEND.minEV?'moderate':null,
+      ...base,final:p.probability,ev,threshold:BLEND.minEV};
   }
   const signedPct=n=>(n>=0?'+':'')+(100*n).toFixed(1)+'%';
   const barPct=n=>(100*n).toFixed(0)+'%';
@@ -140,6 +162,7 @@
   function blendHTML(r) {
     const b=r.blend,c=confidenceOf(b);
     if(!b||!finite(b.final))return '';
+    if(b.market_source==='pinnacle')return `<span class="meta estimate-detail">${signedPct(b.ev)} expected value at Pinnacle’s chance${c?' · '+CONFIDENCE[c]:''}</span>`;
     return `<span class="meta estimate-detail">Blended ${pct(b.final)} · ${signedPct(b.ev)} expected value${c?' · '+CONFIDENCE[c]:''}</span>`;
   }
   function modelHTML(r) {
@@ -159,6 +182,8 @@
   }
   function marketHTML(r) {
     const c=comparison(r),line=finite(r.line)?' at '+r.line:' for this outcome';
+    if(r.blend?.market_source==='pinnacle')return `<strong>${pct(r.blend.market)}</strong><span class="estimate-detail">Pinnacle win chance*${esc(line)}</span>`+
+      `<span class="meta estimate-detail">Checked ${esc(time(r.blend.market_checked_at))} · sets this pick’s price test</span>${c.market===null?'':`<span class="meta estimate-detail">US books: ${pct(c.market)}</span>`}`;
     const median=r.sport==='NFL'&&finite(r.consensus_line)?`<span class="estimate-detail">Median line: ${esc(r.consensus_line)}</span>`:'';
     const basis=c.market===null?'Paired prices unavailable':`${c.books} ${r.sport==='NFL'?'paired':'other paired'} book${c.books===1?' only':'s'}${r.sport==='NFL'?' · includes listed book':''}`;
     return `<strong>${pct(c.market)}</strong><span class="estimate-detail">Win chance*${esc(line)}</span>${median}<span class="meta estimate-detail">${esc(basis)}</span>${pinnacleHTML(r.pinnacle)}`;
@@ -166,6 +191,7 @@
   function screenReason(r) {
     const c=comparison(r);
     if(c.model===null||r.model_withheld)return 'Independent research surfaced this offer. A reliable model win probability and numerical edge are not established.';
+    if(r.blend?.market_source==='pinnacle')return `Pinnacle’s price implies a ${pct(r.blend.market)} win chance with its margin removed. The offered ${odds(r.price)} needs ${pct(c.breakEven)} to break even, excluding pushes, so it is worth ${signedPct(r.blend.ev)}. Our experimental model agrees with the side at ${pct(c.model)} but does not add to that value.${confidenceReason(r.blend)}`;
     const market=c.market===null?'':`, versus ${pct(c.market)} from ${c.books===1?(r.sport==='NFL'?'one paired book':'one other book'):(r.sport==='NFL'?'the market':'other books')}`;
     const w=finite(r.blend?.weight)?r.blend.weight:blendWeight(r);
     const b=r.blend&&finite(r.blend.final)?` Weighted ${Math.round(100*w)}% model and ${Math.round(100*(1-w))}% market, that is ${pct(r.blend.final)}, or ${signedPct(r.blend.ev)} expected value at this price.${confidenceReason(r.blend)}`:'';
@@ -415,20 +441,22 @@
       return {status:lines.length?'line_moved':'not_offered',checked_at,lines};
     }
     const best=same[0],raw=pick.sport==='NFL'?forecastHealth(best,feeds.NFLContext).raw_probability:null;
-    const b=blend(best,pick.sport==='NFL'&&probability(raw)?Math.min(best.model_prob,raw):undefined);
+    const b=pinnaclePriced(best)?pinnacleBlend(best,feeds.GameLines,now):blend(best,pick.sport==='NFL'&&probability(raw)?Math.min(best.model_prob,raw):undefined);
     const push=comparison(best).push??0;
     // The worst price that still clears the floor at the current blend, rounded toward the bettor.
     const need=probability(b.final)&&b.final>0&&push<1?(BLEND.minEV/(1-push)+1)/b.final:null;
     const min_price=need===null?null:need>=2?Math.max(100,Math.ceil(+((need-1)*100).toFixed(6))):-Math.floor(+(100/(need-1)).toFixed(6));
-    return {status:b.status,checked_at,book:best.book,book_label:best.book_label||best.book,price:best.price,quoted_at:best.quoted_at,line:best.line,
+    return {status:b.status,...(b.market_source?{market_source:b.market_source}:{}),checked_at,book:best.book,book_label:best.book_label||best.book,price:best.price,quoted_at:best.quoted_at,line:best.line,
       model:b.model??null,market:b.market??null,final:b.final??null,ev:b.ev??null,min_price};
   }
   function priceCheckHTML(c) {
     if(!c)return '';
     const at=esc(time(c.checked_at)),offer=finite(c.price)?`${esc(odds(c.price))} at ${esc(c.book_label)}`:'',lines=c.lines||[];
     const text={
-      qualifies:`Still a pick at ${offer}: ${signedPct(c.ev)} expected value after blending with the market.`,
-      below_threshold:`No longer a pick at current prices: ${offer} gives ${signedPct(c.ev)} after blending; ${barPct(BLEND.minEV)} is required${finite(c.min_price)?`, so it needs ${esc(odds(c.min_price))} or better`:''}.`,
+      qualifies:`Still a pick at ${offer}: ${signedPct(c.ev)} expected value ${c.market_source==='pinnacle'?'against Pinnacle’s current price':'after blending with the market'}.`,
+      price_outlier:`Not rechecked: ${offer} is far from Pinnacle’s price and may be stale or mistaken.`,
+      no_pinnacle:`Not rechecked: no current Pinnacle price at this line. Best price ${offer}.`,
+      below_threshold:`No longer a pick at current prices: ${offer} gives ${signedPct(c.ev)} ${c.market_source==='pinnacle'?'against Pinnacle’s current price':'after blending'}; ${barPct(BLEND.minEV)} is required${finite(c.min_price)?`, so it needs ${esc(odds(c.min_price))} or better`:''}.`,
       model_below_market:`No longer a pick: the market now gives this side ${pct(c.market)}, above the model’s ${pct(c.model)}. Best price ${offer}.`,
       thin_market:`Not rechecked: fewer than two books now post this line. Best price ${offer}.`,
       no_model:`Not rechecked: no current model estimate. Best price ${offer}.`,
@@ -464,6 +492,20 @@
       :`<span class="meta estimate-detail pinnacle-ref">Pinnacle had not posted this line at ${at}.</span>`;
   }
 
+  // Every game's total for today, from /briefing/game-lines.json (scripts/game_lines.py). A price
+  // comparison for each game, not a pick list: picks come only from the card's own rules.
+  function totalsHTML(feed,now=Date.now()) {
+    if(feed?.schema_version!==1||feed.decision_date!==day(now))return '';
+    const offer=(row,side)=>{const o=row.best?.[side];return o?`${esc(odds(o.price))} <span class="meta">${esc(o.book)} · ${esc(new Date(o.quoted_at).toLocaleString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}))} ET</span>`:'–';};
+    return records(feed.totals).filter(r=>finite(r.line)).map(r=>{
+      const sharp=probability(r.pinnacle_over),over=sharp?r.pinnacle_over:r.market_over;
+      const model=[finite(r.projection)?`Projects ${number(r.projection)}`:'',probability(r.model_over)?`over ${pct(r.model_over)}`:''].filter(Boolean).join(' · ')||'No estimate';
+      const note=!(stamp(r.commence_time)>now)?'Started':r.value?`<strong>${esc(r.value.side)} ${esc(odds(r.value.price))} at ${esc(r.value.book)}</strong> beats Pinnacle by ${signedPct(r.value.ev)}`:sharp?'No price beats Pinnacle by 1%':finite(r.pinnacle_line)?`Pinnacle’s total is ${esc(r.pinnacle_line)}`:'No Pinnacle price';
+      return `<tr><th scope="row">${esc(r.sport)} · ${esc(r.game)}<div class="meta">${esc(new Date(r.commence_time).toLocaleString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}))} ET</div></th><td>${esc(r.line)}</td>`+
+        `<td>${pct(over)} <span class="meta">${sharp?'Pinnacle':`Median of ${esc(r.books)} US book${r.books===1?'':'s'}`}</span></td><td>${offer(r,'over')}</td><td>${offer(r,'under')}</td><td>${model}</td><td>${note}</td></tr>`;
+    }).join('');
+  }
+
   function collect(feeds,now=Date.now()) {
     const selected=[],coverage=[],excluded=[],leans=[];
     for(const sport of SPORTS) {
@@ -486,13 +528,13 @@
         // The 6:45 a.m. NBA refresh lands before the 7:05 morning pipeline. A recovery start
         // refreshes NBA once those prices are over an hour old (scripts/morning_operations.py);
         // NBA_EXPIRY still covers the 8:35 start's publication if that refresh fails.
-        // Player props only: the model trails the market on game lines.
+        // Game lines enter under pinnacleBlend() (below), from morning-edition-9: the model alone trails the market on them.
         available=data?.status==='ready'&&!data.model_error&&recent(data.last_success_at,now,NBA_EXPIRY)&&recent(data.model_predicted_at,now,NBA_EXPIRY);
-        if(available)candidates=rows(data).filter(r=>today(r,now)&&r.player&&!GAME_MARKETS.includes(r.market)&&recent(r.quoted_at,now,NBA_EXPIRY)&&
+        if(available)candidates=rows(data).filter(r=>today(r,now)&&(r.player||GAME_MARKETS.includes(r.market))&&recent(r.quoted_at,now,NBA_EXPIRY)&&
           r.model_version===data.model_version&&!r.model_unsupported_reason&&String(r.injury_status?.status||'').toLowerCase()!=='out'&&
           finite(r.model_probability)&&r.model_probability>0&&r.model_probability<1&&finite(r.model_ev_pct)&&r.model_ev_pct>0)
           .map(r=>({...r,game_id:r.event_id,forecast_at:data.model_predicted_at,model_version:data.model_version,score:r.model_ev_pct,review:'Qualitative review needed',
-            url:'/nba/props/?'+new URLSearchParams({q:r.player,market:r.market})}));
+            url:(r.player?'/nba/props/?':'/nba/totals/?')+new URLSearchParams({q:r.player||r.game,market:r.market})}));
       } else {
         available=['ready','waiting_for_markets'].includes(data?.status)&&!data.model_error&&recent(data.last_success_at,now,30*MINUTE)&&
           board?.schema_version===1&&['ready','no_candidates'].includes(board.status)&&
@@ -529,12 +571,14 @@
           if(sport==='NFL'&&Math.abs(r.model_prob-.5)<1e-9){excluded.push({...r,exclusion_reasons:['Calibrated estimate is exactly 50%, so the model has no information at this line']});continue;}
           // NFL keeps its sensitivity heuristic: the lower of raw and calibrated.
           const raw=r.forecast_health.raw_probability;
-          const b=r.blend=blend(r,sport==='NFL'&&probability(raw)?Math.min(r.model_prob,raw):undefined);
+          const b=r.blend=pinnaclePriced(r)?pinnacleBlend(r,feeds.GameLines,now):blend(r,sport==='NFL'&&probability(raw)?Math.min(r.model_prob,raw):undefined);
           if(b.status==='thin_market'){excluded.push({...r,exclusion_reasons:['Fewer than two books, counting the offered one, post this exact line, so there is no market price to blend with']});continue;}
+          if(b.status==='no_pinnacle'){excluded.push({...r,exclusion_reasons:['No current Pinnacle price at this exact line; game lines are judged only against Pinnacle']});continue;}
+          if(b.status==='price_outlier'){excluded.push({...r,exclusion_reasons:[`This price is ${signedPct(b.ev)} better than Pinnacle’s, more likely a stale or mistaken price than value`]});continue;}
           if(b.status==='model_below_market'){excluded.push({...r,exclusion_reasons:[`The model gives this side ${pct(b.model)}, below the market’s ${pct(b.market)}; a better price alone belongs in Market Watch`]});continue;}
           if(b.status!=='qualifies'){
-            if(b.status==='below_threshold'&&b.ev>0)belowBlend.push(r);
-            excluded.push({...r,blend_shortfall:true,exclusion_reasons:[b.status==='below_threshold'?`${signedPct(b.ev)} expected value after blending with the market; ${barPct(BLEND.minEV)} required`:'No model probability']});continue;
+            if(b.status==='below_threshold'&&b.ev>0&&b.market_source!=='pinnacle')belowBlend.push(r);
+            excluded.push({...r,blend_shortfall:true,exclusion_reasons:[b.status==='below_threshold'?`${signedPct(b.ev)} expected value ${b.market_source==='pinnacle'?'against Pinnacle’s price':'after blending with the market'}; ${barPct(BLEND.minEV)} required`:'No model probability']});continue;
           }
           if(b.ev>BLEND.maxEV){r.forecast_health.tier=3;r.forecast_health.reasons.push('Unusually large return estimate requires research');r.review='Unusually large estimate · research needed';}
           if(sport==='NFL')r.screening_ev=b.ev;
@@ -669,7 +713,7 @@
 
   async function mount() {
     const root=document.getElementById('daily-picks');if(!root)return;
-    const urls={NFL:'/props/top-picks.json',MLB:'/mlb/data/latest.json',NHL:'/nhl/data/latest.json',NHLBoard:'/nhl/data/candidates.json',NBA:'/nba/data/latest.json',NFLContext:'/props/model-context.json',Discovery:'/briefing/discovery.json',Reviews:'/briefing/reviews.json',Card:'/briefing/morning-card.json',Afternoon:'/briefing/afternoon-card.json',Pinnacle:'/briefing/pinnacle.json'};
+    const urls={NFL:'/props/top-picks.json',MLB:'/mlb/data/latest.json',NHL:'/nhl/data/latest.json',NHLBoard:'/nhl/data/candidates.json',NBA:'/nba/data/latest.json',NFLContext:'/props/model-context.json',Discovery:'/briefing/discovery.json',Reviews:'/briefing/reviews.json',Card:'/briefing/morning-card.json',Afternoon:'/briefing/afternoon-card.json',Pinnacle:'/briefing/pinnacle.json',GameLines:'/briefing/game-lines.json'};
     let feeds={},checked=null,loading=false,current=[],visibleLimit=20,draft=null,trackingReady=null,saving=false;
     const tickets=new Map(),dialog=document.getElementById('pick-tracker'),form=document.getElementById('track-bet-form');
     const $=id=>document.getElementById(id);
@@ -719,6 +763,12 @@
           afternoon.research?.notes?.length?'No new picks this afternoon: the day’s research allowance was used up before new candidates could be reviewed.':'No new picks qualified this afternoon.'}</td></tr>`;
       if(laterStatus)laterStatus.textContent=laterToday?`${later.length} afternoon pick${later.length===1?'':'s'} · Published ${time(afternoon.published_at)} · New picks only: markets already on the morning card are left out. Original prices and analysis; not continuously reassessed.`:
         'Afternoon picks use the 4:30 p.m. prices, after lineups and goalies are more settled. They add new picks only and never repeat a morning pick.';
+      const totalsRows=$('daily-totals-rows'),totalsStatus=$('daily-totals-status');
+      if(totalsRows) {
+        const html=totalsHTML(feeds.GameLines,now),ready=feeds.GameLines?.decision_date===day(now);
+        totalsRows.innerHTML=html||`<tr><td colspan="7">${ready?'No NFL, NBA, NHL or MLB totals were posted for today’s remaining games.':'Today’s totals publish with the morning edition.'}</td></tr>`;
+        if(totalsStatus)totalsStatus.textContent=ready?`Checked ${time(feeds.GameLines.generated_at)} with the ${feeds.GameLines.kind} edition. Prices move; confirm the line and price.`:'';
+      }
       const poolShown=pool.map((r,i)=>[r,i+card.length+later.length]).filter(([r])=>shown(r));
       const poolRows=$('research-picks-rows');if(poolRows)poolRows.innerHTML=poolShown.slice(0,visibleLimit).map(([r,i])=>rowHTML(r,i,tickets.get(key(r))?.saved)).join('')||
         (active&&pool.length?`<tr><td colspan="6">No additional research offers at ${esc(activeLabel)}.</td></tr>`:'<tr><td colspan="6">No additional research candidates.</td></tr>');
@@ -871,6 +921,6 @@
       `<p class="muted"><strong>The case against:</strong> ${esc(r.qualitative_review.countercase)}</p>`+
       `<p class="meta">${started?'<strong>Game started · historical assessment.</strong> ':''}Original price and analysis from the ${esc(shortTime(r.card_snapshot_at))} edition.${started?'':' Confirm the current line before deciding.'}</p>${links}`;
   }
-  if(typeof module==='object'&&module.exports)module.exports={SPORTS,sameOffer,REVIEW_DRIFT,unpackContexts,bookOptions,collect,shortlist,unreviewedShortlist,editionUnreviewed,editionRows,currentEditionRows,priceCheck,pinnacleIndex,pinnacleFor,pinnacleHTML,leadKey,rowKey:key,ideaKey,SHORTLIST_LIMIT,CARD_CAPS,BLEND,blend,forecastHealth,outcomeKey,rowHTML,day,ticketData,reviewKey,reviewBetKey,summaryHTML,comparison,researchStatus,featuredPick,featuredHTML,boardOrder,boardBlendHTML};
+  if(typeof module==='object'&&module.exports)module.exports={totalsHTML,SPORTS,sameOffer,REVIEW_DRIFT,unpackContexts,bookOptions,collect,shortlist,unreviewedShortlist,editionUnreviewed,editionRows,currentEditionRows,priceCheck,pinnacleIndex,pinnacleFor,pinnacleHTML,leadKey,rowKey:key,ideaKey,SHORTLIST_LIMIT,CARD_CAPS,BLEND,blend,forecastHealth,outcomeKey,rowHTML,day,ticketData,reviewKey,reviewBetKey,summaryHTML,comparison,researchStatus,featuredPick,featuredHTML,boardOrder,boardBlendHTML};
   else {global.FVPicks={featuredPick,featuredHTML,blend,boardOrder,boardBlendHTML};mount();}
 })(typeof window==='undefined'?globalThis:window);

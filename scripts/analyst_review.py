@@ -100,7 +100,7 @@ def load_feeds():
     for sport, relative in [('NFL', 'docs/props/top-picks.json'), ('MLB', 'docs/mlb/data/latest.json'),
                            ('NFLContext', 'docs/props/model-context.json'), ('NFLGames','docs/nfl/data/quotes.json'), ('NFLGameModels','docs/nfl/data/latest.json'),
                            ('NHL','docs/nhl/data/latest.json'), ('NHLBoard','docs/nhl/data/candidates.json'),
-                           ('NBA','docs/nba/data/latest.json'),
+                           ('NBA','docs/nba/data/latest.json'), ('GameLines','docs/briefing/game-lines.json'),
                            ('Reviews','docs/briefing/reviews.json'), ('Discovery','docs/briefing/discovery.json')]:
         try:
             feeds[sport] = json.loads((ROOT/relative).read_text())

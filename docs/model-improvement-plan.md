@@ -9,7 +9,7 @@ Owner: pbwitt. Started 2026-10-05. Update this file as each phase finishes.
 | 0. Audit | Done 2026-10-05 | Findings and proposed plan below. Step 1 (housekeeping) merged and deployed 2026-10-05. |
 | 1. News and lineup data | In progress | NHL projected starting goalies (start chance and shrunk save rate from official box scores) as context only, 2026-10-05. Confirmed starters still need a permitted source. |
 | 2. Model fixes | In progress | 2026-10-06: NFL home/away multipliers refitted on 2012–2025 (passing and receiving yards ±1.4%, was ±6%); NHL v2.4 adds each player's record against our own forecasts (locked evaluation, `reports/nhl-v2.4`). MLB platoon (batter side vs pitcher hand) tested on the production MLB data and kept research only: no reliable gain on box scores (`reports/mlb-platoon`). 2026-10-21: NFL quarterback history counts starts only, and season form uses every current-season game (half-life six games, was last four at 0.4); replayed through the production estimators on 2024–26, passing bias on 2026 board rows falls from +2.96 to +0.56 attempts and receiving and rushing RMSE improve (`reports/nfl-model-diagnostics/2026-10-21-pass-volume-recency`). Calibration not refitted. |
-| 3. Market blend before betting | In progress | Step 2 (blend live on Top Picks at w = 0.25, 3% EV) merged 2026-10-05 in pbwitt/fourth-and-value#87. Step 2b (2026-10-06): 1% floor with high (≥ 3%) and moderate (1–3%) confidence tiers, and the two-book rule counts the offered book for every sport. Step 2c (2026-10-14): weights by sport (NHL, NFL props and MLB game lines 0.10; MLB props 0.25) and the model must be at least the market. Pinnacle recorded each morning, not yet in the market; refit due 2026-11-11 (moved from Oct 28; see Step 2c). |
+| 3. Market blend before betting | In progress | Step 2 (blend live on Top Picks at w = 0.25, 3% EV) merged 2026-10-05 in pbwitt/fourth-and-value#87. Step 2b (2026-10-06): 1% floor with high (≥ 3%) and moderate (1–3%) confidence tiers, and the two-book rule counts the offered book for every sport. Step 2c (2026-10-14): weights by sport (NHL, NFL props and MLB game lines 0.10; MLB props 0.25) and the model must be at least the market. Step 2d (2027-01-01): the Pinnacle fit, seven weeks late; Pinnacle now prices NHL and NBA game lines, props unchanged. Model-weight refit still to do. |
 | 4. Backtest and calibration | In progress | 2026-10-06: matchup backtest (player vs opponent, home/away splits, platoon) across NFL, NHL and MLB, `reports/matchups/`; published as research report FV-2026-03. |
 | 5. Monitoring and site | Not started | |
 
@@ -457,6 +457,46 @@ graded after Oct 12 (out of sample for this fit). (3) Report 7 a.m. Pinnacle cov
 the credit cost per morning, including whether ten named bookmakers billed as one region. Then
 propose the market-term change. The NBA has no model yet, so no weight applies; its Pinnacle
 coverage is recorded for Market Watch.
+
+### Step 2d: Pinnacle against the US median (2027-01-01)
+
+The Step 2c follow-up, run on 79 morning snapshots (October 15, 2026 to January 1, 2027). Each
+Pinnacle quote was matched to the US books in the NHL or NBA refresh saved up to three hours
+earlier (median gap 24 minutes, most 37) at the same event, market, player and exact line, with at
+least two US books: 11,206 graded lines. Ranges are 90%, resampling games.
+
+| | Game lines (2,661 lines, 948 games) | Player props (8,545 lines, 468 games) |
+|---|---|---|
+| Best weight on Pinnacle against the US median (log loss) | 1.00 (0.40–1.00) | 0.45 (0–1.00) |
+| Log loss, Pinnacle minus US, per 1,000 | −0.48 (−0.96 to +0.02) | +0.03 (−0.54 to +0.59) |
+| Share of the gap the US median later closed | 0.52 (0.41–0.63) | 0.21 (0.18–0.23) |
+
+As a control the last row was repeated with each US book against the median of the others. On game
+lines only Fanatics (0.59) and Bovada (0.45) matched Pinnacle (0.52). On props BetOnline led by more
+(0.63) and FanDuel and Caesars by as much (0.28), so Pinnacle gets no special weight there.
+
+Replaying card rules on game lines, one bet per game and market at the best US price:
+
+| Rule | Bets | Return | Value at later US prices |
+|---|---|---|---|
+| Price beats Pinnacle by 1–10% and the model agrees | 93 | +7.9% (−19.7 to +36.8) | +4.7% (+2.4 to +7.3) |
+| Only the model lifts it over 1%: NBA spreads / totals / moneylines | 41 / 9 / 78 | −6.7% / −57.0% / −4.3% | −2.1% / −2.1% / +1.6% |
+| No Pinnacle line, US-median blend: NBA spreads / totals, NHL puck lines | 38 / 14 / 8 | −35.4% / −64.9% / −100% | −1.5% / −2.0% / −3.6% |
+
+**Change (`morning-edition-9`, `afternoon-edition-5`, `market-blend-4`).** NHL and NBA game lines are
+priced by Pinnacle alone, with the model as a required second opinion at zero weight and no US-median
+fallback. NBA game lines become eligible under that rule.
+
+The 10% cap was added after that morning's check would have picked Dallas +775 at BetMGM when ten other
+books were at +550 to +650; 11 such gaps in the replay returned −2.5%.
+
+**Limits.** The rule was picked from several on the same data, 76 of the 93 bets are NBA moneylines
+(mostly underdogs), and the return could be a loss, so this is a starting rule to
+track, not proof of profit. The replay did not apply the NHL board's stricter screens or the research
+review. NFL could not be tested: its graded game lines are saved on Wednesdays, days before most
+Pinnacle snapshots. MLB had four mornings. Totals rarely offer value: six in 79 mornings beat
+Pinnacle by 1%. Still to do: refit the model weights, and report Pinnacle's prop coverage by market.
+Ten named bookmakers do bill as one region.
 
 ### Phase 1, NHL goalies: projected starters as context (2026-10-05)
 

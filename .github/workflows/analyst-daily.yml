@@ -58,6 +58,17 @@ jobs:
           python -m unittest discover -s tests -p 'test_morning*.py'
           python -m unittest discover -s tests -p 'test_research*.py'
           python -m unittest discover -s tests -p 'test_nhl_injuries.py'
+      # Pinnacle's game lines (at most 12 credits) price NHL and NBA game-line picks and the
+      # daily totals table. A failure only leaves game lines off the card.
+      - name: Check Pinnacle game lines and build today's totals
+        continue-on-error: true
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY || secrets.NHL_ODDS_API_KEY || secrets.MLB_ODDS_API_KEY }}
+          REPLACE_CARD: ${{ inputs.replace_card || false }}
+        run: |
+          args=(--kind morning)
+          if [ "$REPLACE_CARD" = 'true' ]; then args+=(--force); fi
+          python scripts/game_lines.py "${args[@]}"
       - name: Discover opportunities and research the current candidate pool
         id: research
         continue-on-error: true
@@ -85,6 +96,7 @@ jobs:
           git config user.email 'actions@github.com'
           git add docs/briefing/reviews.json docs/briefing/discovery.json docs/nhl/data/candidates.json artifacts/analyst/
           if [ -f docs/briefing/morning-card.json ]; then git add docs/briefing/morning-card.json docs/briefing/cards/; fi
+          if [ -f docs/briefing/game-lines.json ]; then git add docs/briefing/game-lines.json; fi
           if git diff --cached --quiet; then exit 0; fi
           git commit -m 'Research: publish multi-sport discovery and candidate reviews'
           for attempt in 1 2 3; do

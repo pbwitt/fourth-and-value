@@ -195,7 +195,21 @@ refit as recaps accumulate (Step 2c there). Pinnacle no-vig prices are recorded 
 morning by `scripts/pinnacle_snapshot.py` for that refit; they do not enter
 `market` or any pick. From October 24, 2026, `docs/briefing/pinnacle.json` carries
 Pinnacle's no-vig chance for our feed lines, shown beside morning picks as a sharp
-reference only (a line reads as not posted only when Pinnacle was asked for that game). The best
+reference only (a line reads as not posted only when Pinnacle was asked for that game).
+
+NHL and NBA game lines are the exception from January 1, 2027 (`morning-edition-9`,
+`afternoon-edition-5`, `pinnacleBlend` in `docs/assets/briefing-picks.js`). Just before
+candidates are selected, `scripts/game_lines.py` buys Pinnacle's game lines (3 credits per
+sport with current prices, at most 12) and writes `docs/briefing/game-lines.json`. Pinnacle's
+no-vig chance at the exact line is both `market` and `final` (`blend_weight` 0), the offered
+price must clear the same 1% and 3% bars against it, anything above 10% is excluded as a
+probable price error, and the model must give the side at
+least that chance. A missing, other-line or over-90-minute Pinnacle price excludes the
+offer. The NHL board's own 2% and adverse-scenario screens still apply first. The same file
+feeds the Today's totals table: one row per game for NFL, NBA, NHL and MLB, never a pick by
+itself. NFL totals have a projection but no validated win probability, so none is shown.
+
+The best
 positive offer below 1% per sport is shown as a lean (not a pick, not tracked).
 Tickets record `market_prob`, `final_prob`, `blend_weight`, `expected_value` (at
 the price taken) and `decision_at` beside `model_prob`
@@ -211,8 +225,8 @@ offers below the 1% floor, then offers it cannot score (no model, one book, mode
 market) in game order. The card's freshness, forecast-health, review and exposure rules
 do not apply, and nothing enters Today's Picks. NHL scores only forecasts the board
 shows (model data under 36 hours old) at books with known settlement rules. NBA uses
-0.10 for every market, the rule `scripts/nba/grade_shadow.py` scores; NBA rows never
-enter `collect()`.
+0.10 for every market, the rule `scripts/nba/grade_shadow.py` scores; these boards still blend with the
+US median, so NBA and NHL game lines there can rank differently from the card's Pinnacle rule.
 
 A current consider assessment ranks before pending/wait/pass across all sports,
 so a reviewed MLB/NHL offer appears before unreviewed NFL rows in the initial table.
