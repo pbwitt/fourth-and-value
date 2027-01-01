@@ -3,6 +3,7 @@ from datetime import datetime
 from html import escape
 from pathlib import Path
 
+from ahl.lines import value
 from display_time import EASTERN, eastern_time
 from site_metadata import metadata
 from site_notices import apply
@@ -89,7 +90,44 @@ def status_html(state):
     return f'<div class="notice" role="status"><p>{updated}{extra}</p></div>'
 
 
-def render(state):
+def percent(chance):
+    return f'{100 * chance:.1f}%'
+
+
+def movement_html(ledger):
+    """Opening against closing prices for the latest games that have both."""
+    closed = sorted((g for g in ledger.values() if g['open'].get('h2h') and g['close'].get('h2h')),
+                    key=lambda g: (g['start'], g['away']), reverse=True)
+    intro = ('<section class="section" id="opening-closing"><h2>Opening vs. closing prices</h2><p class="muted">Opening is the first price we '
+             'saved; we check twice a day, so a book may have posted earlier. Closing is taken in the final minutes before the scheduled start. '
+             'Chances are the median across books with the margin removed.</p>')
+    if not closed:
+        return intro + '<div class="empty">Closing prices are being collected. Games appear here after the first refresh that follows their start.</div></section>'
+    # Averages over a handful of games would only mislead.
+    summary = ''
+    if len(closed) >= 20:
+        moves = [abs(g['close']['h2h']['fair'] - g['open']['h2h']['fair']) for g in closed]
+        values = [v for g in closed for v in value(g, 'h2h')]
+        summary = (f'<p>Across {len(closed)} games, the moneyline chance moved {100 * sum(moves) / len(moves):.1f} points on average. Taking the best '
+                   f'opening price on every team would have been worth {100 * sum(values) / len(values):+.1f}% against the closing price.</p>')
+    rows = ''
+    for game in closed[:30]:
+        opened, close = game['open'], game['close']
+        away, home = value(game, 'h2h')
+        def side(index, worth):
+            tone = 'positive' if worth > 0 else 'negative'
+            return f'{american(opened["h2h"]["best"][index])} <span class="{tone}">({100 * worth:+.1f}%)</span>'
+        totals = [point(t['totals']['line'], False) if t.get('totals') else '–' for t in (opened, close)]
+        rows += (f'<tr><th scope="row">{escape(game["away"])} at {escape(game["home"])}<div class="meta">{eastern_time(game["start"], "%b %-d, %-I:%M %p %Z")}</div></th>'
+                 f'<td>{percent(1 - opened["h2h"]["fair"])} → {percent(1 - close["h2h"]["fair"])}</td><td>{side(0, away)}</td><td>{side(1, home)}</td>'
+                 f'<td>{totals[0]} → {totals[1]}</td></tr>')
+    return (intro + summary + '<div class="table-wrap" tabindex="0" role="region" aria-label="Opening and closing prices"><table class="ahl-moves"><thead><tr>'
+            '<th scope="col">Game</th><th scope="col">Home win chance, open → close</th><th scope="col">Best opening price, away (value at close)</th>'
+            f'<th scope="col">Best opening price, home (value at close)</th><th scope="col">Total, open → close</th></tr></thead><tbody>{rows}</tbody></table></div>'
+            '<p class="meta">A positive value means the opening price paid more than the closing market justified. It is not a win or a recommendation.</p></section>')
+
+
+def render(state, ledger=None):
     days = {}
     for game in state['games']:
         date = datetime.fromisoformat(game['start'].replace('Z', '+00:00')).astimezone(EASTERN).date()
@@ -104,6 +142,7 @@ def render(state):
 <p class="lead">Compare AHL moneylines, puck lines and totals across the US sportsbooks in our feed. ★ marks the best listed price at the same line.</p>
 {status_html(state)}
 {board}
+{movement_html(ledger or {})}
 <section class="help section"><h2>How to read this page</h2>
 <p><strong>No picks or model.</strong> This page only compares prices. AHL games are not part of Today’s Picks.</p>
 <p><strong>More books usually appear on game day.</strong> A game showing one book the day before often has several by puck drop. We check after the morning and afternoon NHL refreshes, which start at about 7:05 a.m. and 4:30 p.m. ET.</p>
@@ -116,6 +155,6 @@ def render(state):
     return apply(html, 'ahl/index.html')
 
 
-def build(state):
+def build(state, ledger=None):
     PAGE.parent.mkdir(parents=True, exist_ok=True)
-    PAGE.write_text(render(state))
+    PAGE.write_text(render(state, ledger))

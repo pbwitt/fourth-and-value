@@ -225,8 +225,15 @@ def main():
             print(message, file=sys.stderr)
             code = 1
         save_state(state)
+    from ahl import lines
     from ahl.site import build
-    build(state)
+    if args.offline:
+        ledger = lines.load()
+    else:
+        ledger, problem = lines.update(now)
+        if problem:
+            print(f'::warning::AHL openings saved; {problem}')
+    build(state, ledger)
     print(f"AHL: {state['status']}; {len(state['games'])} games, {sum(bool(g['quotes']) for g in state['games'])} priced")
     return code
 
