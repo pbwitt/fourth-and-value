@@ -34,6 +34,12 @@ class EstimateCost(unittest.TestCase):
         self.assertEqual(estimate_cost('sports/icehockey_nhl/events', {'dateFormat': 'iso'}), 0)
         self.assertEqual(estimate_cost('sports/icehockey_nhl/odds', {'markets': 'h2h,spreads,totals', 'regions': 'us'}), 3)
         self.assertEqual(estimate_cost('sports/icehockey_nhl/odds', {'markets': 'totals', 'regions': 'us,eu'}), 2)
+        for books, cost in ((1, 2), (10, 2), (11, 4)):
+            self.assertEqual(estimate_cost('sports/icehockey_nhl/events/e/odds', {'markets': 'a,b', 'bookmakers': ','.join('x' * books)}), cost)
+        from odds_budget import PROP_BOOKS
+        books = PROP_BOOKS.split(',')
+        self.assertEqual(len(set(books)), 10, 'an eleventh book would double the cost of every prop request')
+        self.assertTrue({'ballybet', 'espnbet'} <= set(books))
         self.assertEqual(estimate_cost('sports/nfl/events/abc/odds', {'markets': ','.join(['m'] * 8)}), 8)
         self.assertEqual(estimate_cost('sports/nfl/scores'), 1)
         self.assertEqual(estimate_cost('sports/nfl/scores', {'daysFrom': 3}), 2)

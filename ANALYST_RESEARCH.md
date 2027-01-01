@@ -367,6 +367,15 @@ and source validation. Editorial targets 08:30 ET and closes automatic writing
 at noon; hourly maintenance and approved-post publication continue. NBA
 integration into the coordinated sports refresh remains future work.
 
+### Books requested for player props
+
+`PROP_BOOKS` in `scripts/odds_budget.py` names ten books for every NHL, NBA, NFL and MLB prop
+request (owner's decision, January 1, 2027). Ten named books bill as one region, so the cost
+is unchanged; an eleventh doubles it. Bally Bet and theScore Bet replaced BetUS, LowVig,
+MyBookie and Circa. Game lines, Live Odds and prop closing prices still request `regions=us`.
+In the NHL the two new books are `pending` in `config/nhl_settlement.json` until their hockey
+rules are read: shown, but not pooled and not eligible as picks.
+
 ### AHL bets and the owner email
 
 - `scripts/ahl/refresh.py` asks for bet links (free). The AHL page's "Prices worth a look"

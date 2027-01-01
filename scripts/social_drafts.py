@@ -42,7 +42,7 @@ HOLD_UNTIL = time(9, 45)
 
 SPORT_EMOJI = {'NFL': '🏈', 'NBA': '🏀', 'MLB': '⚾', 'NHL': '🏒'}
 # Labels like 'BetOnline.ag' would turn into links on X, so offshore books drop the domain.
-BOOKS = {'draftkings': 'DK', 'fanduel': 'FD', 'betmgm': 'MGM', 'williamhill_us': 'Caesars', 'espnbet': 'ESPN BET',
+BOOKS = {'draftkings': 'DK', 'fanduel': 'FD', 'betmgm': 'MGM', 'williamhill_us': 'Caesars', 'espnbet': 'theScore', 'ballybet': 'Bally Bet',
          'betonlineag': 'BetOnline', 'lowvig': 'LowVig', 'mybookieag': 'MyBookie'}
 # Abbreviations used on betting X. Unknown markets fall back to the published label.
 MARKETS = {

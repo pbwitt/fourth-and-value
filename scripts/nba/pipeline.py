@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from market_math import implied_probability
-from odds_budget import CORE, CreditBudget, CreditFloorReached, estimate_cost
+from odds_budget import PROP_BOOKS, CORE, CreditBudget, CreditFloorReached, estimate_cost
 from odds_links import link_fields
 
 UTC = timezone.utc
@@ -365,7 +365,7 @@ def refresh(client, now, history, previous=None, model_history=None):
             rows.extend(flatten(event, now))
     props_events = [e for e in near if timestamp(e['commence_time']) <= now + timedelta(hours=48)]
     for event in props_events[:16]:
-        data = client.get(f"events/{event['id']}/odds", regions='us',
+        data = client.get(f"events/{event['id']}/odds", bookmakers=PROP_BOOKS,
                           markets=','.join(PROP_MARKETS), oddsFormat='american')
         if not isinstance(data, dict) or data.get('id') != event['id']:
             raise FeedError('Prop odds response has an unexpected format')

@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
+from odds_budget import PROP_BOOKS
 from nba.pipeline import OddsClient, FeedError, compare, flatten, iso, normal_name, read_json, save_json, timestamp
 
 UTC = timezone.utc
@@ -241,7 +242,7 @@ def refresh(client, now, games, history):
                 add(event, game)
     near = sorted([(e,g) for e,g in matches if timestamp(e['commence_time']) <= now+timedelta(hours=24)], key=lambda v:v[0]['commence_time'])
     for event, game in near[:20]:
-        prop = client.get(f"events/{event['id']}/odds", regions='us', markets=','.join(PROPS), oddsFormat='american')
+        prop = client.get(f"events/{event['id']}/odds", bookmakers=PROP_BOOKS, markets=','.join(PROPS), oddsFormat='american')
         if not isinstance(prop, dict) or prop.get('id') != event['id'] or not match_events([prop], [game]):
             raise FeedError('MLB props response did not match the scheduled game')
         add(prop, game)
