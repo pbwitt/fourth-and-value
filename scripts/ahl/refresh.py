@@ -124,6 +124,24 @@ def quotes(event, now):
     return found
 
 
+def flags(rows):
+    """US prices worth at least 1% against Pinnacle's no-vig chance at the same line, best first.
+    Skips suspect quotes, pairs quoted over 90 minutes apart, and anything above 10%
+    (more likely a stale or mistaken price)."""
+    sharp = {(r['market'], r['line']): r for r in rows if r.get('reference') and not r['suspect']}
+    best = {}
+    for r in rows:
+        ref = sharp.get((r['market'], r['line']))
+        if not ref or r.get('reference') or r['suspect'] or abs(timestamp(r['quoted_at']) - timestamp(ref['quoted_at'])) > timedelta(minutes=90):
+            continue
+        a, b = probability(ref['a']), probability(ref['b'])
+        for side, fair in (('a', a / (a + b)), ('b', b / (a + b))):
+            ev = fair / probability(r[side]) - 1
+            if .01 <= ev <= .10 and ev > best.get((r['market'], side), {'ev': 0})['ev']:
+                best[r['market'], side] = dict(market=r['market'], side=side, line=r['line'], price=r[side], label=r['label'], fair=round(fair, 4), ev=round(ev, 4))
+    return sorted(best.values(), key=lambda f: -f['ev'])
+
+
 def compare(rows):
     """Mark suspect quotes and the best price on each side among books at the same line.
 

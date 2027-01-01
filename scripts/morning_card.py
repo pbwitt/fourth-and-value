@@ -11,7 +11,9 @@ ET=ZoneInfo('America/New_York')
 # morning pick's price check; they never rewrite the morning edition.
 # afternoon-edition-4 / morning-edition-8 (December 14, 2026): a same-offer quote refresh keeps
 # its review (briefing-picks.js sameOffer) and NBA quotes stay valid for 150 minutes.
-AFTERNOON_POLICY='afternoon-edition-4'
+# afternoon-edition-5 / morning-edition-9 (January 1, 2027): NHL and NBA game lines are judged against
+# Pinnacle's price at the exact line (pinnacleBlend in docs/assets/briefing-picks.js).
+AFTERNOON_POLICY='afternoon-edition-5'
 AFTERNOON_SPORTS=('MLB','NHL')
 FILES={'morning':'morning-card.json','test':'morning-card.json','afternoon':'afternoon-card.json'}
 # NBA joined the card with morning-edition-7. Its feed comes from a separate 6:45 a.m. refresh,
@@ -155,7 +157,7 @@ def publish_card(feeds,reviews,now,*,root=ROOT,kind='morning',refresh_results=No
     if carried:rows=keep_published_rows(carried,rows)
     health=research_health(feeds,reviews,selected,now,refresh_results or {},kind)
     card=dict(schema_version=1,kind=kind,decision_date=now.astimezone(ET).date().isoformat(),
-        published_at=iso(now),policy_version=AFTERNOON_POLICY if kind=='afternoon' else 'morning-edition-8',rows=rows,
+        published_at=iso(now),policy_version=AFTERNOON_POLICY if kind=='afternoon' else 'morning-edition-9',rows=rows,
         coverage=selected['coverage'],budget=reviews.get('budget'),
         discovery_status=reviews.get('discovery_status'),
         discovery_coverage=reviews.get('discovery_coverage'),

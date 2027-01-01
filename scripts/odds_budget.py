@@ -5,7 +5,8 @@ October 1, 2026) and unused credits do not carry over, so nothing is held back f
 own sake. The owner's rules:
 
 - Core jobs, the NFL, NHL and MLB refreshes the morning card is built from and, from
-  October 17, 2026, the NBA refresh, may spend the balance down to zero.
+  October 17, 2026, the NBA refresh, may spend the balance down to zero. So may the
+  Pinnacle game-line check that prices the card (January 1, 2027; at most 12 an edition).
 - Optional jobs (the Pinnacle snapshot, editorial prices, the AHL odds page) must leave a
   reserve for the core refreshes until the reset: ``CORE_DAILY`` credits for each day
   left, shrinking to zero at the reset. Unknown jobs are optional.

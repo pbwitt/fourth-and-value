@@ -104,7 +104,7 @@ class MorningCardTests(unittest.TestCase):
             value=card.publish_card(empty_feeds(),reviews,NOW+timedelta(minutes=2),root=root)
             self.assertEqual(value['status'],'research_incomplete')
             self.assertEqual(value['research']['issues'],['NFL: no completed assessments (daily research allowance reached)'])
-            self.assertEqual(value['policy_version'],'morning-edition-8')
+            self.assertEqual(value['policy_version'],'morning-edition-9')
 
     def test_reused_fresh_nfl_refresh_is_not_a_failure(self):
         # A recovery start reuses a recent NFL refresh instead of buying it again.
@@ -325,7 +325,7 @@ class AfternoonEditionTests(unittest.TestCase):
             feeds=empty_feeds(self.AFTER);feeds['NFL']=None   # NFL's morning prices have expired
             later=card.publish_card(feeds,empty_reviews(),self.AFTER,root=root,kind='afternoon',
                 refresh_results={'NHL':'success','MLB':'skipped'},afternoon=self.afternoon(morning))
-            self.assertEqual((later['kind'],later['policy_version'],later['status']),('afternoon','afternoon-edition-4','no_reviewed_candidates'))
+            self.assertEqual((later['kind'],later['policy_version'],later['status']),('afternoon','afternoon-edition-5','no_reviewed_candidates'))
             self.assertEqual((later['morning_edition_id'],later['price_check'],later['discovery_status']),(morning['edition_id'],[],'not_run'))
             self.assertTrue(card.existing_today(root,self.AFTER,kind='afternoon'))
             self.assertTrue((root/'docs'/later['archive_url'].lstrip('/')).exists())

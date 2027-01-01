@@ -87,6 +87,17 @@ class PriceTests(unittest.TestCase):
         self.assertIn('One US book only, nothing to compare, plus Pinnacle', html)
         self.assertLessEqual(len(refresh.BOOKS), 10)
 
+    def test_price_flags_need_pinnacle_at_the_same_line_and_time(self):
+        rows = lambda **shift: refresh.compare([dict(dict(market='h2h', line=None, book='x', label='X', reference=False, a=120, b=-150, quoted_at=refresh.iso(NOW)), **shift),
+                                                dict(market='h2h', line=None, book='pinnacle', label='Pinnacle', reference=True, a=105, b=-115, quoted_at=refresh.iso(NOW))])
+        found = refresh.flags(rows())
+        self.assertEqual([(f['side'], f['price']) for f in found], [('a', 120)])
+        fair = (100 / 205) / (100 / 205 + 115 / 215)
+        self.assertAlmostEqual(found[0]['ev'], fair * 2.2 - 1, 4)
+        self.assertEqual(refresh.flags(rows(a=104)), [])
+        self.assertEqual(refresh.flags(rows(quoted_at=refresh.iso(NOW - timedelta(hours=2)))), [])
+        self.assertEqual(refresh.flags(rows()[:1]), [], 'no Pinnacle, no flag')
+
     def test_incomplete_or_stale_markets_are_dropped(self):
         lone = dict(key='h2h', outcomes=[dict(name='Charlotte', price=-150)])
         mismatched = dict(key='spreads', outcomes=[dict(name='Springfield', price=100, point=1.5), dict(name='Charlotte', price=-120, point=1.5)])
@@ -203,6 +214,7 @@ class OpeningClosingTests(unittest.TestCase):
         self.assertNotEqual(game['close']['h2h']['fair'], game['close_pinnacle']['h2h']['fair'])
         self.assertAlmostEqual(lines.value(game, 'h2h', 'close_pinnacle')[0], game['close_pinnacle']['h2h']['fair'] * 2.2 - 1)
         self.assertIn('Pinnacle’s home win chance', site.movement_html(ledger))
+        self.assertNotIn('% US)', site.movement_html(ledger), 'the close is Pinnacle’s when it has one')
 
     def test_a_moved_total_has_no_value(self):
         ledger = {}

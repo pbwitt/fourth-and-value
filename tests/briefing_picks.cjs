@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {collect,shortlist,unreviewedShortlist,editionUnreviewed,rowHTML,day,ticketData,reviewKey,reviewBetKey,summaryHTML,comparison,researchStatus}=require('../docs/assets/briefing-picks.js');
+const {totalsHTML,priceCheck,collect,shortlist,unreviewedShortlist,editionUnreviewed,rowHTML,day,ticketData,reviewKey,reviewBetKey,summaryHTML,comparison,researchStatus}=require('../docs/assets/briefing-picks.js');
 const now=Date.parse('2026-09-27T12:00:00Z'), iso=t=>new Date(t).toISOString();
 function fixture(t=now) {
   const base={game:'Away @ Home',commence_time:iso(t+3600e3),player:'Example player',side:'Over',line:2.5,price:110,book:'a',book_label:'Book A',market:'player_points',market_label:'Points',quoted_at:iso(t-60e3)};
@@ -569,7 +569,7 @@ console.log('PASS: afternoon price check, afternoon editions and the afternoon a
 console.log('PASS: Pinnacle reference matches exact lines, labels unposted lines only when asked and ignores other days.');
 
 // NBA player props join the card with policy morning-edition-7: MLB-style fields, the 6:45 a.m.
-// refresh's 150-minute expiry (it covers the 8:35 recovery start's publication), props only, the feed's own model version and no listed-out players.
+// refresh's 150-minute expiry (it covers the 8:35 recovery start's publication), the feed's own model version and no listed-out players.
 {
   const {SPORTS,collect,ticketData,shortlist,rowHTML}=require('../docs/assets/briefing-picks.js');
   assert.deepEqual(SPORTS,['NFL','MLB','NHL','NBA']);
@@ -583,7 +583,7 @@ console.log('PASS: Pinnacle reference matches exact lines, labels unposted lines
   assert.equal(pick.blend.status,'qualifies');assert.equal(pick.blend.weight,.10);
   assert.equal(pick.forecast_at,iso(now-60e3));assert.match(pick.url,/^\/nba\/props\/\?q=Example\+guard&market=player_assists$/);
   const cov=out.coverage.find(c=>c.sport==='NBA');assert.equal(cov.available,true);assert.equal(cov.count,1);
-  // Game lines stay out: the model trails the market there.
+  // Without a current Pinnacle price game lines stay out: the model alone trails the market there.
   for(const market of ['h2h','spreads','totals'])
     assert.equal(collect(nba([{...prop,player:'',market,side:'Home',line:market==='h2h'?null:-3.5}]),now).selected.length,0,market);
   // 150-minute expiry for quotes, the model run and the refresh; future quotes never count.
@@ -600,6 +600,32 @@ console.log('PASS: Pinnacle reference matches exact lines, labels unposted lines
     assert.equal(collect(nba([{...prop,...bad}]),now).selected.length,0,JSON.stringify(bad));
   assert.equal(collect(nba([{...prop,injury_status:{status:'Questionable'}}]),now).selected.length,1,'questionable players go to research, not the bin');
   assert.equal(collect(nba([prop],{status:'feed_error'}),now).selected.length,0);
+  // Game lines (morning-edition-9): Pinnacle's price at the exact line decides, and the model must agree.
+  const gameRow={...prop,player:'',market:'totals',market_label:'Game total',side:'Over',line:220.5,price:115,event_id:'nba1',
+    model_probability:.52,model_push_probability:0,other_book_probability:.5,other_books:4,model_ev_pct:5,injury_status:null};
+  const gameFeed=(line={},at=now-60e3)=>({schema_version:1,status:'recorded',decision_date:day(now),generated_at:iso(at),checked_games:['NBA'],
+    lines:[{sport:'NBA',event_id:'nba1',market:'totals',market_std:null,player:'',side:'Over',line:220.5,probability:.48,...line}]});
+  const game=(row={},feed=gameFeed())=>collect({...nba([{...gameRow,...row}]),GameLines:feed},now);
+  const good=game().selected[0];
+  assert.deepEqual([good.market,good.blend.market_source,good.blend.weight,good.blend.final,good.blend.confidence],['totals','pinnacle',0,.48,'high']);
+  assert(Math.abs(good.blend.ev-(.48*2.15-1))<1e-12);
+  const why=(row,feed)=>{const g=game(row,feed);assert.equal(g.selected.length,0);return g.excluded[0].exclusion_reasons[0];};
+  assert.match(why({price:-105}),/against Pinnacle’s price; 1% required/);
+  assert.match(why({model_probability:.47}),/below the market’s 48\.0%/,'the model must agree');
+  assert.match(why({price:150}),/stale or mistaken/,'20% better than Pinnacle is an error, not value');
+  for(const feed of [null,gameFeed({line:221.5}),gameFeed({},now-91*60e3),{...gameFeed(),decision_date:'2026-09-26'}])
+    assert.match(why({},feed),/No current Pinnacle price/,'no current Pinnacle price means no game-line pick');
+  assert.match(rowHTML(good,0),/Pinnacle win chance/);assert.match(rowHTML(good,0),/48\.0%/);
+  const moved=priceCheck({...good,quoted_at:iso(now-3*60e3)},{...nba([{...gameRow,price:-110}]),GameLines:gameFeed()},now);
+  assert.equal(moved.status,'below_threshold');assert.equal(moved.market_source,'pinnacle');
+  // The totals table lists each game, flags only a recorded value, and ignores other days.
+  const total={sport:'NBA',game:'A <b> @ B',commence_time:iso(now+3600e3),line:220.5,books:4,market_over:.5,pinnacle_over:.48,model_over:.52,projection:221.3,
+    best:{over:{price:115,book:'Book A',quoted_at:iso(now)},under:{price:-110,book:'Book B',quoted_at:iso(now)}},value:null};
+  const table=(t,d=day(now))=>totalsHTML({schema_version:1,decision_date:d,totals:[{...total,...t}]},now);
+  assert.match(table({}),/48\.0% <span class="meta">Pinnacle/);assert.match(table({}),/No price beats Pinnacle/);assert.match(table({}),/A &lt;b&gt; @ B/);
+  assert.match(table({pinnacle_over:null,pinnacle_line:221.5}),/Median of 4 US books.*Pinnacle’s total is 221\.5/);
+  assert.match(table({value:{side:'Over',price:115,book:'Book A',ev:.032}}),/Over \+115 at Book A<\/strong> beats Pinnacle by \+3\.2%/);
+  assert.equal(table({},'2026-09-26'),'');
   // A missing NBA feed hides only NBA.
   const f=fixture();assert.equal(collect(f,now).selected.length,3);
   assert.equal(collect(f,now).coverage.find(c=>c.sport==='NBA').available,false);
@@ -623,4 +649,4 @@ console.log('PASS: Pinnacle reference matches exact lines, labels unposted lines
   assert.equal(packed.NBA.rows[1].player_context,null,'a missing part gives no context, never another row\'s');
   assert.deepEqual(collect(packed,now).selected[0].player_context,{...history,...line},'unpacking twice is harmless');
 }
-console.log('PASS: NBA props enter collect() with MLB fields, a 150-minute expiry, props only and the shared card caps.');
+console.log('PASS: NBA props enter collect() with MLB fields, a 150-minute expiry and the shared card caps; game lines need Pinnacle.');

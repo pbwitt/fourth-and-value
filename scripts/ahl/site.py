@@ -4,6 +4,7 @@ from html import escape
 from pathlib import Path
 
 from ahl.lines import value
+from ahl.refresh import flags
 from display_time import EASTERN, eastern_time
 from site_metadata import metadata
 from site_notices import apply
@@ -14,7 +15,7 @@ DESCRIPTION = ('Compare American Hockey League odds across US sportsbooks: money
                'for upcoming AHL games, with the best price marked.')
 STYLE = '''.ahl-game{margin:18px 0}.ahl-game h3{margin:0 0 4px}.ahl-game table{font-variant-numeric:tabular-nums;min-width:680px}
 .ahl-game th,.ahl-game td{padding:9px 10px;white-space:nowrap}.ahl-game thead th{font-size:13px;color:var(--muted);font-weight:600}
-.ahl-best{color:var(--accent);font-weight:700}.ahl-best::after{content:" ★"}.ahl-check{color:#f3df9e}.ahl-line{color:var(--muted);margin-right:6px}.ahl-started{opacity:.6}'''
+.ahl-best{color:var(--accent);font-weight:700}.ahl-best::after{content:" ★"}.ahl-check{color:#f3df9e}.ahl-line{color:var(--muted);margin-right:6px}.ahl-started{opacity:.6}.ahl-flags{margin:8px 0;padding:8px 14px;border-left:3px solid var(--accent)}.ahl-flags ul{margin:4px 0;padding-left:18px}'''
 # A static page cannot know the reader's clock: mark games that have begun since the refresh.
 SCRIPT = '''document.querySelectorAll('[data-start]').forEach(function(g){if(Date.parse(g.dataset.start)<=Date.now()){g.classList.add('ahl-started');g.querySelector('.ahl-state').hidden=false;}});'''
 
@@ -68,6 +69,15 @@ def game_html(game):
         head += f'<p class="meta">These teams also meet on {dates}. Check the date on your bet slip.</p>'
     if not by_book:
         return head + '</article>'
+    found = flags(game['quotes'])
+    if found:
+        named = {'h2h': 'moneyline', 'spreads': 'puck line', 'totals': 'total'}
+        items = []
+        for f in found:
+            team = {'a': away, 'b': home}[f['side']] if f['market'] != 'totals' else {'a': 'Over', 'b': 'Under'}[f['side']]
+            line = '' if f['market'] == 'h2h' else ' ' + point(f['line'] if f['side'] == 'a' or f['market'] == 'totals' else -f['line'], f['market'] == 'spreads')
+            items.append(f'<li><strong>{team}{line} {american(f["price"])} at {escape(f["label"])}</strong> ({named[f["market"]]}): beats Pinnacle’s price by {100 * f["ev"]:.1f}%. Pinnacle’s chance: {percent(f["fair"])}.</li>')
+        head += f'<div class="ahl-flags"><p class="meta">Price flags · not picks</p><ul>{"".join(items)}</ul></div>'
     rows = ''
     for book in sorted(by_book, key=lambda b: (any(q.get('reference') for q in by_book[b].values()), b.lower())):
         offers = by_book[book]
@@ -103,33 +113,32 @@ def movement_html(ledger):
                     key=lambda g: (g['start'], g['away']), reverse=True)
     intro = ('<section class="section" id="opening-closing"><h2>Opening vs. closing prices</h2><p class="muted">Opening is the first price we '
              'saved; we check twice a day, so a book may have posted earlier. Closing is taken in the final minutes before the scheduled start. '
-             'Chances are the median across US books with the margin removed; Pinnacle is shown separately as a sharp reference.</p>')
+             'Chances have the margin removed. Value is measured against Pinnacle’s closing price, or the US median (marked US) when Pinnacle had none at that line.</p>')
     if not closed:
         return intro + '<div class="empty">Closing prices are being collected. Games appear here after the first refresh that follows their start.</div></section>'
     # Averages over a handful of games would only mislead.
     summary = ''
     if len(closed) >= 20:
         moves = [abs(g['close']['h2h']['fair'] - g['open']['h2h']['fair']) for g in closed]
-        values = [v for g in closed for v in value(g, 'h2h')]
+        values = [v for g in closed for v in value(g, 'h2h', 'close_pinnacle') or value(g, 'h2h')]
         summary = (f'<p>Across {len(closed)} games, the moneyline chance moved {100 * sum(moves) / len(moves):.1f} points on average. Taking the best '
-                   f'opening price on every team would have been worth {100 * sum(values) / len(values):+.1f}% against the US closing price.</p>')
-        sharp = [v for g in closed for v in value(g, 'h2h', 'close_pinnacle') or ()]
-        if len(sharp) >= 40:   # 20 games, two teams each
-            summary += f'<p>Against Pinnacle’s closing price, those same openings would have been worth {100 * sum(sharp) / len(sharp):+.1f}% across {len(sharp) // 2} games.</p>'
+                   f'opening price on every team would have been worth {100 * sum(values) / len(values):+.1f}% against the closing price.</p>')
     rows = ''
     for game in closed[:30]:
         opened, close = game['open'], game['close']
-        away, home = value(game, 'h2h')
+        against = value(game, 'h2h', 'close_pinnacle')
+        basis = '' if against else ' US'
+        away, home = against or value(game, 'h2h')
         def side(index, worth):
             tone = 'positive' if worth > 0 else 'negative'
-            return f'{american(opened["h2h"]["best"][index])} <span class="{tone}">({100 * worth:+.1f}%)</span>'
+            return f'{american(opened["h2h"]["best"][index])} <span class="{tone}">({100 * worth:+.1f}%{basis})</span>'
         totals = [point(t['totals']['line'], False) if t.get('totals') else '–' for t in (opened, close)]
         sharp = [percent(1 - p['h2h']['fair']) if p.get('h2h') else '–' for p in (game.get('open_pinnacle', {}), game.get('close_pinnacle', {}))]
         rows += (f'<tr><th scope="row">{escape(game["away"])} at {escape(game["home"])}<div class="meta">{eastern_time(game["start"], "%b %-d, %-I:%M %p %Z")}</div></th>'
-                 f'<td>{percent(1 - opened["h2h"]["fair"])} → {percent(1 - close["h2h"]["fair"])}</td><td>{sharp[0]} → {sharp[1]}</td><td>{side(0, away)}</td><td>{side(1, home)}</td>'
+                 f'<td>{sharp[0]} → {sharp[1]}</td><td>{percent(1 - opened["h2h"]["fair"])} → {percent(1 - close["h2h"]["fair"])}</td><td>{side(0, away)}</td><td>{side(1, home)}</td>'
                  f'<td>{totals[0]} → {totals[1]}</td></tr>')
     return (intro + summary + '<div class="table-wrap" tabindex="0" role="region" aria-label="Opening and closing prices"><table class="ahl-moves"><thead><tr>'
-            '<th scope="col">Game</th><th scope="col">Home win chance, open → close</th><th scope="col">Pinnacle’s home win chance, open → close</th><th scope="col">Best opening price, away (value at close)</th>'
+            '<th scope="col">Game</th><th scope="col">Pinnacle’s home win chance, open → close</th><th scope="col">US books’ home win chance, open → close</th><th scope="col">Best opening price, away (value at close)</th>'
             f'<th scope="col">Best opening price, home (value at close)</th><th scope="col">Total, open → close</th></tr></thead><tbody>{rows}</tbody></table></div>'
             '<p class="meta">A positive value means the opening price paid more than the closing market justified. It is not a win or a recommendation.</p></section>')
 
@@ -146,12 +155,13 @@ def render(state, ledger=None):
 {metadata(PAGE, TITLE, DESCRIPTION)}
 <link rel="stylesheet" href="/assets/site.css"><link rel="icon" href="/assets/logo.svg"><style>{STYLE}</style></head><body><a class="skip-link" href="#main">Skip to content</a><div id="nav-root"></div><script src="/nav.js?v=53"></script>
 <main class="wrap" id="main"><p class="eyebrow">American Hockey League</p><h1>AHL odds</h1>
-<p class="lead">Compare AHL moneylines, puck lines and totals across the US sportsbooks in our feed, with Pinnacle as a reference. ★ marks the best US price at the same line.</p>
+<p class="lead">Compare AHL moneylines, puck lines and totals across the US sportsbooks in our feed, with Pinnacle as the fair-price benchmark. ★ marks the best US price at the same line.</p>
 {status_html(state)}
 {board}
 {movement_html(ledger or {})}
 <section class="help section"><h2>How to read this page</h2>
 <p><strong>No picks or model.</strong> This page only compares prices. AHL games are not part of Today’s Picks.</p>
+<p><strong>Price flags.</strong> We use Pinnacle’s price, with its margin removed, as the fair chance. A flag marks a US price at the same line that pays at least 1% more than that chance justifies, when both were quoted within 90 minutes of each other. Flags are untested in the AHL: we are recording openings and closes to find out whether they hold up.</p>
 <p><strong>More books usually appear on game day.</strong> A game showing one book the day before often has several by puck drop. We check after the morning and afternoon NHL refreshes, which start at about 7:05 a.m. and 4:30 p.m. ET.</p>
 <p><strong>Pinnacle is a reference, not an option.</strong> It is a widely followed sharp sportsbook that does not take US customers, so its price is never marked as best. A US price better than Pinnacle’s is worth a closer look, not proof of value.</p>
 <p><strong>Several names can share one opinion.</strong> Bally Bet, betPARX and BetRivers often post nearly the same AHL prices, so their agreement counts for less than it seems.</p>
