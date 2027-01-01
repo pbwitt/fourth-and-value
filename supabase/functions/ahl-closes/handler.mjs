@@ -3,8 +3,8 @@
 // an AHL fault can never cost a tracked bet or published pick its close.
 //
 // Called by pg_cron every 5 minutes (supabase/ahl_closes_schedule.sql). The event list is
-// free; when games start within 6 minutes, one request prices all of them (2 regions x 3
-// markets: at most 6 credits however many start together). Each game's payload is stored
+// free; when games start within 6 minutes, one request prices all of them (ten named books
+// bill as one region x 3 markets: at most 3 credits however many start together). Each game's payload is stored
 // once in public.odds_snapshots, where scripts/ahl/lines.py reads it. A paid request is
 // refused when it could take the shared balance below CLOSING_LINES_RESERVE (minimum 2000).
 
@@ -12,8 +12,10 @@ const SPORT = 'icehockey_ahl';
 const ODDS = `https://api.the-odds-api.com/v4/sports/${SPORT}`;
 const WINDOW_MS = 6 * 60e3;
 const MARKETS = ['h2h', 'spreads', 'totals'];
-const REGIONS = 'us,us2';
-const COST = 6;
+// Same list as BOOKS in scripts/ahl/refresh.py; Pinnacle is a reference only.
+export const BOOKS = ['espnbet', 'ballybet', 'betparx', 'betrivers', 'betwhale', 'pinnacle',
+  'draftkings', 'fanduel', 'betmgm', 'williamhill_us'];
+const COST = 3;
 export const CREDIT_FLOOR = 2000;
 
 class Failure extends Error {
@@ -50,7 +52,7 @@ export function createHandler({ fetchImpl = fetch, now = () => Date.now(), env =
     if (listed.left == null || listed.left - COST < reserve) {
       throw new Failure(429, `Paused: ${listed.left ?? 'unknown'} credits left; the reserve is ${reserve}.`);
     }
-    const priced = await odds('odds', { regions: REGIONS, markets: MARKETS.join(','), oddsFormat: 'american', eventIds: wanted.join(',') });
+    const priced = await odds('odds', { bookmakers: BOOKS.join(','), markets: MARKETS.join(','), oddsFormat: 'american', eventIds: wanted.join(',') });
     out.credits_used = priced.cost ?? 0;
     out.credits_left = priced.left;
     const rows = priced.body.filter(e => wanted.includes(e.id) && closing(e) && e.bookmakers?.length)

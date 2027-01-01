@@ -6,8 +6,11 @@ Closing: the price taken in the final 6 minutes before the scheduled start by th
 Edge Function (public.odds_snapshots). A game without one has no close; a refresh is never
 passed off as a close.
 
+Pinnacle is kept apart from the US books, in ``open_pinnacle`` and ``close_pinnacle``: its own
+no-vig chance at its own line. Pinnacle was added January 1, 2027.
+
 Each side is summarized as the site's closing-line value does elsewhere: the median across
-books of the no-vig chance at the line most books post, leaving out suspect quotes. Value at
+US books of the no-vig chance at the line most books post, leaving out suspect quotes. Value at
 the close = closing no-vig chance x decimal(best opening price) - 1, only at an unchanged line.
 """
 import gzip
@@ -32,7 +35,7 @@ def summarize(event, at):
     """{market: {at, line, fair, books, best}}; ``fair`` and best[0] are the away team or Over."""
     groups = {}
     for quote in refresh.compare(refresh.quotes(event, at)):
-        if not quote['suspect']:
+        if not quote['suspect'] and not quote['reference']:
             groups.setdefault(quote['market'], {}).setdefault(quote['line'], []).append(quote)
     found = {}
     for market, lines in groups.items():
@@ -45,16 +48,27 @@ def summarize(event, at):
     return found
 
 
+def pinnacle(event, at):
+    """{market: {at, line, fair}} from Pinnacle's own two-sided prices, leaving out suspect quotes."""
+    found = {}
+    for quote in refresh.compare(refresh.quotes(event, at)):
+        if quote['reference'] and not quote['suspect']:
+            a, b = refresh.probability(quote['a']), refresh.probability(quote['b'])
+            found[quote['market']] = dict(at=refresh.iso(at), line=quote['line'], fair=round(a / (a + b), 4))
+    return found
+
+
 def add_openings(ledger, event, at):
     start = refresh.timestamp(event.get('commence_time'))
     if not start or start <= at:
         return
     game = ledger.setdefault(event['id'], dict(open={}, close={}))
     game.update(start=refresh.iso(start), away=event['away_team'], home=event['home_team'])
-    for market, summary in summarize(event, at).items():
-        kept = game['open'].get(market)
-        if not kept or refresh.timestamp(kept['at']) > at:
-            game['open'][market] = summary
+    for field, found in (('open', summarize(event, at)), ('open_pinnacle', pinnacle(event, at))):
+        openings = game.setdefault(field, {})
+        for market, summary in found.items():
+            if market not in openings or refresh.timestamp(openings[market]['at']) > at:
+                openings[market] = summary
 
 
 def add_close(ledger, event, at):
@@ -63,12 +77,13 @@ def add_close(ledger, event, at):
     if not game or not start or not at or not timedelta(0) < start - at <= timedelta(minutes=10):
         return
     game['start'] = refresh.iso(start)
-    game['close'] = summarize(event, at)
+    game['close'], game['close_pinnacle'] = summarize(event, at), pinnacle(event, at)
 
 
-def value(game, market):
-    """(away/Over, home/Under) value of the best opening price at the close, or None if the line moved."""
-    opened, closed = game['open'].get(market), game['close'].get(market)
+def value(game, market, close='close'):
+    """(away/Over, home/Under) value of the best US opening price at the close, or None if the line
+    moved. close='close_pinnacle' measures it against Pinnacle instead of the US books."""
+    opened, closed = game['open'].get(market), game.get(close, {}).get(market)
     if not opened or not closed or opened['line'] != closed['line']:
         return None
     return closed['fair'] * decimal(opened['best'][0]) - 1, (1 - closed['fair']) * decimal(opened['best'][1]) - 1

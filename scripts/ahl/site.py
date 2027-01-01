@@ -56,21 +56,24 @@ def game_html(game):
     by_book = {}
     for quote in game['quotes']:
         by_book.setdefault(quote['label'], {})[quote['market']] = quote
-    count = len(by_book)
-    label = f'{count} books' if count > 1 else 'One book only, nothing to compare' if count else 'No prices yet'
+    count = len({q['label'] for q in game['quotes'] if not q.get('reference')})
+    label = f'{count} US books' if count > 1 else 'One US book only, nothing to compare' if count else 'No US prices yet'
+    if len(by_book) > count:
+        label += ', plus Pinnacle for reference'
     away, home = escape(game['away']), escape(game['home'])
     head = (f'<article class="panel ahl-game" data-start="{game["start"]}"><h3>{away} at {home}</h3>'
             f'<p class="meta">{clock(game["start"])} · {label} <span class="tag ahl-state" hidden>Started: prices are from before the game</span></p>')
     if game['rematches']:
         dates = ' and '.join(day(s) for s in game['rematches'])
         head += f'<p class="meta">These teams also meet on {dates}. Check the date on your bet slip.</p>'
-    if not count:
+    if not by_book:
         return head + '</article>'
     rows = ''
-    for book in sorted(by_book, key=str.lower):
+    for book in sorted(by_book, key=lambda b: (any(q.get('reference') for q in by_book[b].values()), b.lower())):
         offers = by_book[book]
+        note = ' <span class="tag">Reference</span>' if any(q.get('reference') for q in offers.values()) else ''
         cells = ''.join(cell(offers.get(market), side) for market in ('h2h', 'spreads', 'totals') for side in 'ab')
-        rows += f'<tr><th scope="row">{escape(book)}</th>{cells}<td>{clock(max(q["quoted_at"] for q in offers.values()))}</td></tr>'
+        rows += f'<tr><th scope="row">{escape(book)}{note}</th>{cells}<td>{clock(max(q["quoted_at"] for q in offers.values()))}</td></tr>'
     return (head + f'<div class="table-wrap" tabindex="0" role="region" aria-label="{away} at {home} prices"><table><thead>'
             '<tr><th rowspan="2" scope="col">Book</th><th colspan="2" scope="colgroup">Moneyline</th><th colspan="2" scope="colgroup">Puck line</th>'
             '<th colspan="2" scope="colgroup">Total goals</th><th rowspan="2" scope="col">Quoted</th></tr>'
@@ -100,7 +103,7 @@ def movement_html(ledger):
                     key=lambda g: (g['start'], g['away']), reverse=True)
     intro = ('<section class="section" id="opening-closing"><h2>Opening vs. closing prices</h2><p class="muted">Opening is the first price we '
              'saved; we check twice a day, so a book may have posted earlier. Closing is taken in the final minutes before the scheduled start. '
-             'Chances are the median across books with the margin removed.</p>')
+             'Chances are the median across US books with the margin removed; Pinnacle is shown separately as a sharp reference.</p>')
     if not closed:
         return intro + '<div class="empty">Closing prices are being collected. Games appear here after the first refresh that follows their start.</div></section>'
     # Averages over a handful of games would only mislead.
@@ -109,7 +112,10 @@ def movement_html(ledger):
         moves = [abs(g['close']['h2h']['fair'] - g['open']['h2h']['fair']) for g in closed]
         values = [v for g in closed for v in value(g, 'h2h')]
         summary = (f'<p>Across {len(closed)} games, the moneyline chance moved {100 * sum(moves) / len(moves):.1f} points on average. Taking the best '
-                   f'opening price on every team would have been worth {100 * sum(values) / len(values):+.1f}% against the closing price.</p>')
+                   f'opening price on every team would have been worth {100 * sum(values) / len(values):+.1f}% against the US closing price.</p>')
+        sharp = [v for g in closed for v in value(g, 'h2h', 'close_pinnacle') or ()]
+        if len(sharp) >= 40:   # 20 games, two teams each
+            summary += f'<p>Against Pinnacle’s closing price, those same openings would have been worth {100 * sum(sharp) / len(sharp):+.1f}% across {len(sharp) // 2} games.</p>'
     rows = ''
     for game in closed[:30]:
         opened, close = game['open'], game['close']
@@ -118,11 +124,12 @@ def movement_html(ledger):
             tone = 'positive' if worth > 0 else 'negative'
             return f'{american(opened["h2h"]["best"][index])} <span class="{tone}">({100 * worth:+.1f}%)</span>'
         totals = [point(t['totals']['line'], False) if t.get('totals') else '–' for t in (opened, close)]
+        sharp = [percent(1 - p['h2h']['fair']) if p.get('h2h') else '–' for p in (game.get('open_pinnacle', {}), game.get('close_pinnacle', {}))]
         rows += (f'<tr><th scope="row">{escape(game["away"])} at {escape(game["home"])}<div class="meta">{eastern_time(game["start"], "%b %-d, %-I:%M %p %Z")}</div></th>'
-                 f'<td>{percent(1 - opened["h2h"]["fair"])} → {percent(1 - close["h2h"]["fair"])}</td><td>{side(0, away)}</td><td>{side(1, home)}</td>'
+                 f'<td>{percent(1 - opened["h2h"]["fair"])} → {percent(1 - close["h2h"]["fair"])}</td><td>{sharp[0]} → {sharp[1]}</td><td>{side(0, away)}</td><td>{side(1, home)}</td>'
                  f'<td>{totals[0]} → {totals[1]}</td></tr>')
     return (intro + summary + '<div class="table-wrap" tabindex="0" role="region" aria-label="Opening and closing prices"><table class="ahl-moves"><thead><tr>'
-            '<th scope="col">Game</th><th scope="col">Home win chance, open → close</th><th scope="col">Best opening price, away (value at close)</th>'
+            '<th scope="col">Game</th><th scope="col">Home win chance, open → close</th><th scope="col">Pinnacle’s home win chance, open → close</th><th scope="col">Best opening price, away (value at close)</th>'
             f'<th scope="col">Best opening price, home (value at close)</th><th scope="col">Total, open → close</th></tr></thead><tbody>{rows}</tbody></table></div>'
             '<p class="meta">A positive value means the opening price paid more than the closing market justified. It is not a win or a recommendation.</p></section>')
 
@@ -139,13 +146,14 @@ def render(state, ledger=None):
 {metadata(PAGE, TITLE, DESCRIPTION)}
 <link rel="stylesheet" href="/assets/site.css"><link rel="icon" href="/assets/logo.svg"><style>{STYLE}</style></head><body><a class="skip-link" href="#main">Skip to content</a><div id="nav-root"></div><script src="/nav.js?v=53"></script>
 <main class="wrap" id="main"><p class="eyebrow">American Hockey League</p><h1>AHL odds</h1>
-<p class="lead">Compare AHL moneylines, puck lines and totals across the US sportsbooks in our feed. ★ marks the best listed price at the same line.</p>
+<p class="lead">Compare AHL moneylines, puck lines and totals across the US sportsbooks in our feed, with Pinnacle as a reference. ★ marks the best US price at the same line.</p>
 {status_html(state)}
 {board}
 {movement_html(ledger or {})}
 <section class="help section"><h2>How to read this page</h2>
 <p><strong>No picks or model.</strong> This page only compares prices. AHL games are not part of Today’s Picks.</p>
 <p><strong>More books usually appear on game day.</strong> A game showing one book the day before often has several by puck drop. We check after the morning and afternoon NHL refreshes, which start at about 7:05 a.m. and 4:30 p.m. ET.</p>
+<p><strong>Pinnacle is a reference, not an option.</strong> It is a widely followed sharp sportsbook that does not take US customers, so its price is never marked as best. A US price better than Pinnacle’s is worth a closer look, not proof of value.</p>
 <p><strong>Several names can share one opinion.</strong> Bally Bet, betPARX and BetRivers often post nearly the same AHL prices, so their agreement counts for less than it seems.</p>
 <p><strong>“Check with book”</strong> means a price is more than 15 percentage points of implied probability from the other books at that line. It may be a feed error, such as a live price attached to a rematch, so it is never marked as best.</p>
 <p><strong>Small markets.</strong> AHL betting limits can be low and prices can move quickly. Confirm the game date, line and overtime rules at the sportsbook.</p>
