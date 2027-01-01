@@ -1,4 +1,5 @@
 """The public AHL odds page, built from docs/ahl/data/latest.json."""
+import math
 from datetime import datetime
 from html import escape
 from pathlib import Path
@@ -13,24 +14,30 @@ PAGE = Path(__file__).resolve().parents[2] / 'docs/ahl/index.html'
 TITLE = 'AHL Odds Today: Moneylines, Puck Lines & Totals Compared'
 DESCRIPTION = ('Compare American Hockey League odds across US sportsbooks: moneylines, puck lines and totals '
                'for upcoming AHL games, with the best price marked.')
-STYLE = '''.ahl-game{margin:18px 0}.ahl-game h4{margin:0 0 4px;font-size:19px;line-height:1.2;color:#fff}.ahl-game table{font-variant-numeric:tabular-nums;min-width:680px}
-.ahl-game th,.ahl-game td{padding:9px 10px;white-space:nowrap}.ahl-game thead th{font-size:13px;color:var(--muted);font-weight:600}
+STYLE = '''.ahl-game{margin:18px 0}.ahl-game h4{margin:0 0 4px;font-size:19px;line-height:1.2;color:#fff}.ahl-game .meta{margin:4px 0}.ahl-game table{font-variant-numeric:tabular-nums}.ahl-all table{min-width:680px}
+.ahl-sum{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:10px}.ahl-sum th,.ahl-sum td{padding:8px 10px 8px 0;text-align:left;vertical-align:top;overflow-wrap:anywhere}.ahl-sum th:first-child{width:25%;overflow-wrap:normal}.ahl-sum thead th{font-size:14px;line-height:1.3}.ahl-sum small{display:block;color:var(--muted);font-weight:400;font-size:13px;line-height:1.35}.ahl-sum strong{color:var(--accent)}
+.ahl-game .ahl-all{margin:0;padding:0;border:0}.ahl-games{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));align-items:start}.ahl-games .ahl-game{margin:0;min-width:0}.ahl-game:has(.ahl-all[open]){grid-column:1/-1}.ahl-day{margin:20px 0}
+@media(max-width:600px){.ahl-game.panel{padding:14px 16px 6px}.ahl-sum th,.ahl-sum td{padding:6px 8px 6px 0;font-size:14px;line-height:1.4}}
+.ahl-all summary,.ahl-terms summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:#94c5ff;text-decoration:underline;text-underline-offset:3px}.ahl-all tbody th,.ahl-all thead tr:first-child th:first-child{position:sticky;left:0;background:var(--card)}.ahl-swipe{display:none}@media(max-width:760px){.ahl-swipe{display:block}}
+.ahl-all th,.ahl-all td{padding:9px 10px;white-space:nowrap}.ahl-all thead th{font-size:13px;color:var(--muted);font-weight:600}
 .ahl-best{color:var(--accent);font-weight:700}.ahl-best::after{content:" ★"}.ahl-check{color:#f3df9e}.ahl-line{color:var(--muted);margin-right:6px}.ahl-started{opacity:.6}.ahl-flag{margin:8px 0;padding:8px 14px;border-left:3px solid var(--accent)}[hidden]{display:none!important}
 .ahl-looks{list-style:none;padding:0;margin:16px 0;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}.ahl-look h3{margin:0 0 4px}.ahl-look p{margin:8px 0}.ahl-best-price{color:var(--accent)}
 .ahl-filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.ahl-filters button{min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid var(--border);background:transparent;color:inherit;font:inherit;cursor:pointer}.ahl-filters button[aria-pressed=true]{background:var(--accent);color:#08130d;border-color:var(--accent);font-weight:700}
 .ahl-filters input{min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:transparent;color:inherit;font:inherit;font-size:16px;max-width:200px}'''
 # A static page cannot know the reader's clock: mark games that have begun since the refresh,
-# drop their flags, and run the filters. Without JavaScript every game simply shows.
+# drop their flags, and run the filters, opening on today's games when any are left to play.
+# Without JavaScript every game simply shows.
 SCRIPT = '''(function(){var now=Date.now(),begun=function(g){return Date.parse(g.dataset.start)<=now},all=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
-var games=all('.ahl-game'),looks=all('.ahl-look'),bar=document.querySelector('.ahl-filters'),show='all';
+var games=all('.ahl-game'),looks=all('.ahl-look'),bar=document.querySelector('.ahl-filters');
 games.filter(begun).forEach(function(g){g.classList.add('ahl-started');g.querySelector('.ahl-state').hidden=false;g.removeAttribute('data-flagged');var f=g.querySelector('.ahl-flag');if(f)f.hidden=true});
 looks.filter(begun).forEach(function(l){l.hidden=true});if(looks.length&&looks.every(begun))document.getElementById('ahl-none').hidden=false;
 if(!bar||!games.length)return;bar.hidden=false;var team=document.getElementById('ahl-team'),count=document.getElementById('ahl-count');
 var day=function(t){return new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(new Date(t))};
+var show=games.some(function(g){return !begun(g)&&day(g.dataset.start)===day(now)})?'today':'all';
 function apply(){var q=team.value.trim().toLowerCase(),n=0;games.forEach(function(g){var ok=(show!=='flagged'||g.hasAttribute('data-flagged'))&&(show!=='today'||day(g.dataset.start)===day(now))&&g.querySelector('h4').textContent.toLowerCase().indexOf(q)>-1;g.hidden=!ok;n+=ok});
 all('.ahl-day').forEach(function(d){d.hidden=!d.querySelector('.ahl-game:not([hidden])')});all('[data-show]').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.show===show)});
 count.textContent=n?'Showing '+n+' of '+games.length+' games':'No games match. Try All games or clear the team box.'}
-bar.addEventListener('click',function(e){var b=e.target.closest('[data-show]');if(b){show=b.dataset.show;apply()}});team.addEventListener('input',apply);apply()})();'''
+bar.addEventListener('click',function(e){var b=e.target.closest('[data-show]');if(b){show=b.dataset.show;apply()}});team.addEventListener('input',function(){if(team.value.trim())show='all';apply()});apply()})();'''
 
 
 def american(price):
@@ -78,6 +85,75 @@ def bet_name(game, flag):
     return team if flag['market'] == 'h2h' else f'{team} {point(flag["line"] if away else -flag["line"], True)}'
 
 
+def payout(price, stake=10):
+    """'$10 wins $19.50': the profit, not counting the returned stake."""
+    won = stake * (price / 100 if price > 0 else 100 / -price)
+    return f'${stake} wins ${won:.2f}'.removesuffix('.00')
+
+
+def outcome(game, flag):
+    """What has to happen for this bet to win, already escaped."""
+    away = flag['side'] == 'a'
+    team = escape(game['away'] if away else game['home'])
+    if flag['market'] == 'h2h':
+        return f'{team} win the game'
+    line = flag['line']
+    whole = float(line).is_integer()
+    if flag['market'] == 'totals':
+        goals = f'{math.floor(line) + 1} or more' if away else f'{math.ceil(line) - 1} or fewer'
+        return f'the teams combine for {goals} goals' + (f' (exactly {line:g} returns your bet)' if whole else '')
+    handicap = line if away else -line
+    refund = f' (a margin of exactly {abs(handicap):g} returns your bet)' if whole and handicap else ''
+    if handicap < 0:
+        return f'{team} win by {math.floor(-handicap) + 1} or more goals{refund}'
+    most = math.ceil(handicap) - 1
+    return f'{team} win' + (f', or lose by {"only 1 goal" if most == 1 else f"{most} goals or fewer"}' if most > 0 else '') + refund
+
+
+def main_line(quotes, market):
+    """US quotes at the line most books post; the rest stay in the full table."""
+    lines = {}
+    for quote in quotes:
+        if quote['market'] == market and not quote.get('reference') and not quote['suspect']:
+            lines.setdefault(quote['line'], []).append(quote)
+    if not lines:
+        return [], False
+    balance = lambda q: abs(probability(q['a']) - probability(q['b']))
+    best = max(lines, key=lambda line: (len(lines[line]), -min(map(balance, lines[line]))))
+    return lines[best], len(lines) > 1
+
+
+def best_offer(quotes, side):
+    """Best US price for one side, and who has it: '+100' over 'Bally Bet +1 more'."""
+    if not quotes:
+        return '<td>–</td>'
+    price = min((q[side] for q in quotes), key=probability)
+    books = sorted({q['label'] for q in quotes if q[side] == price}, key=str.lower)
+    names = escape(books[0]) + (f' +{len(books) - 1} more' if len(books) > 1 else '')
+    line = quotes[0]['line']
+    market = quotes[0]['market']
+    shown = ''
+    if market == 'spreads':
+        shown = point(line if side == 'a' else -line, True) + ' '
+    elif market == 'totals':
+        shown = f'{"Over" if side == "a" else "Under"} {point(line, False)} '
+    return f'<td>{shown}<strong>{american(price)}</strong><small>{names}</small></td>'
+
+
+HINTS = {'h2h': ('Moneyline', 'who wins'), 'spreads': ('Puck line', 'win margin'), 'totals': ('Total', 'goals by both')}
+
+
+def summary_html(game):
+    rows, mixed = '', False
+    for market, (name, hint) in HINTS.items():
+        quotes, several = main_line(game['quotes'], market)
+        mixed = mixed or several
+        rows += f'<tr><th scope="row">{name}<small>{hint}</small></th>{best_offer(quotes, "a")}{best_offer(quotes, "b")}</tr>'
+    note = '<p class="meta">Some books use a different line; see all sportsbooks.</p>' if mixed else ''
+    return (f'<table class="ahl-sum"><thead><tr><th scope="col">Best price</th><th scope="col">{escape(game["away"])}</th>'
+            f'<th scope="col">{escape(game["home"])}</th></tr></thead><tbody>{rows}</tbody></table>{note}')
+
+
 def fair_odds(chance):
     return american(round(-100 * chance / (1 - chance)) if chance >= .5 else round(100 * (1 - chance) / chance))
 
@@ -97,19 +173,24 @@ def reason(game, flag):
 def picks_html(games):
     """Every flagged price in one ranked list: what it is, where, and why."""
     found = sorted(((game, flag) for game in games for flag in flags(game['quotes'])), key=lambda x: -x[1]['ev'])
-    top = ('<section class="section" id="worth-a-look"><h2>Prices worth a look</h2><p>These US prices pay at least 1% more than Pinnacle’s odds say they should. '
-           'They are the best starting point on this page, <strong>not proven picks</strong>: we have not yet tested whether they win in the AHL.</p>')
+    top = ('<section class="section" id="worth-a-look"><h2>Prices worth a look</h2><p>US prices that pay at least 1% more than Pinnacle’s odds say they should. '
+           'They are <strong>not proven picks</strong>: we have not yet tested whether they win in the AHL.</p>')
     empty = '<div class="empty" id="ahl-none"{}>No US price beats Pinnacle by 1% right now. That is common: it means the books are priced about right.</div></section>'
     cards = ''.join(
         f'<li class="panel ahl-look" data-start="{game["start"]}"><h3>{bet_name(game, flag)} <span class="ahl-best-price">{american(flag["price"])}</span> at {escape(flag["label"])}</h3>'
         f'<p class="meta">{escape(game["away"])} at {escape(game["home"])} · {MARKET[flag["market"]]} · {eastern_time(game["start"], "%a, %b %-d, %-I:%M %p %Z")}</p>'
+        f'<p><strong>{payout(flag["price"])}</strong> if {outcome(game, flag)}.</p>'
         f'<p><strong>Why it stands out:</strong> {reason(game, flag)}</p>'
-        f'<p><strong>Estimated value: {100 * flag["ev"]:+.1f}%</strong>, or about {100 * flag["ev"]:.2g} cents for each $1 bet, if Pinnacle is right.</p></li>' for game, flag in found)
+        f'<p><strong>Estimated value: {100 * flag["ev"]:+.1f}%</strong>, or about {1000 * flag["ev"]:.0f} cents for every $10 bet, if Pinnacle is right.</p></li>' for game, flag in found)
     return top + (f'<ul class="ahl-looks">{cards}</ul>' if found else '') + empty.format(' hidden' if found else '')
 
 
-FILTERS = ('<div class="ahl-filters" role="group" aria-label="Filter games" hidden><button type="button" data-show="all" aria-pressed="true">All games</button>'
-           '<button type="button" data-show="flagged" aria-pressed="false">Worth a look</button><button type="button" data-show="today" aria-pressed="false">Today</button>'
+TERMS = ('<details class="ahl-terms"><summary>New to these bets? What the numbers mean</summary><p><strong>Moneyline:</strong> pick the winner.<br>'
+         '<strong>Puck line:</strong> a head start in goals. At -1.5 a team must win by 2 or more; at +1.5 it can lose by 1 and the bet still wins.<br>'
+         '<strong>Total goals:</strong> whether both teams together score over or under a number.<br>'
+         f'<strong>Plus and minus prices:</strong> +195 means {payout(195)}; -150 means {payout(-150)}. You also get your $10 back when you win.</p></details>')
+FILTERS = ('<div class="ahl-filters" role="group" aria-label="Filter games" hidden><button type="button" data-show="today" aria-pressed="false">Today</button><button type="button" data-show="all" aria-pressed="true">All games</button>'
+           '<button type="button" data-show="flagged" aria-pressed="false">Worth a look</button>'
            '<label>Team <input type="search" id="ahl-team" placeholder="e.g. Hershey" autocomplete="off"></label></div><p class="meta" id="ahl-count" role="status"></p>')
 
 
@@ -119,8 +200,6 @@ def game_html(game):
         by_book.setdefault(quote['label'], {})[quote['market']] = quote
     count = len({q['label'] for q in game['quotes'] if not q.get('reference')})
     label = f'{count} US books' if count > 1 else 'One US book only, nothing to compare' if count else 'No US prices yet'
-    if len(by_book) > count:
-        label += ', plus Pinnacle for reference'
     away, home = escape(game['away']), escape(game['home'])
     flagged = ' data-flagged' if flags(game['quotes']) else ''
     head = (f'<article class="panel ahl-game" data-start="{game["start"]}"{flagged}><h4>{away} at {home}</h4>'
@@ -140,11 +219,12 @@ def game_html(game):
         note = ' <span class="tag">Reference</span>' if any(q.get('reference') for q in offers.values()) else ''
         cells = ''.join(cell(offers.get(market), side) for market in ('h2h', 'spreads', 'totals') for side in 'ab')
         rows += f'<tr><th scope="row">{escape(book)}{note}</th>{cells}<td>{clock(max(q["quoted_at"] for q in offers.values()))}</td></tr>'
-    return (head + f'<div class="table-wrap" tabindex="0" role="region" aria-label="{away} at {home} prices"><table><thead>'
+    return (head + summary_html(game) + '<details class="ahl-all"><summary>All sportsbooks</summary><p class="meta ahl-swipe">Swipe the table sideways for puck line and totals. ★ marks the best US price.</p>'
+            f'<div class="table-wrap" tabindex="0" role="region" aria-label="{away} at {home} prices"><table><thead>'
             '<tr><th rowspan="2" scope="col">Book</th><th colspan="2" scope="colgroup">Moneyline</th><th colspan="2" scope="colgroup">Puck line</th>'
             '<th colspan="2" scope="colgroup">Total goals</th><th rowspan="2" scope="col">Quoted</th></tr>'
             '<tr><th scope="col">Away</th><th scope="col">Home</th><th scope="col">Away</th><th scope="col">Home</th>'
-            f'<th scope="col">Over</th><th scope="col">Under</th></tr></thead><tbody>{rows}</tbody></table></div></article>')
+            f'<th scope="col">Over</th><th scope="col">Under</th></tr></thead><tbody>{rows}</tbody></table></div></details></article>')
 
 
 def status_html(state):
@@ -156,6 +236,7 @@ def status_html(state):
         extra = ' No sportsbook in our feed had posted AHL prices.'
     else:
         extra = ' Prices move; confirm them at the sportsbook.'
+        return f'<p class="meta" role="status">{updated}{extra}</p>'
     return f'<div class="notice" role="status"><p>{updated}{extra}</p></div>'
 
 
@@ -204,18 +285,17 @@ def render(state, ledger=None):
     for game in state['games']:
         date = datetime.fromisoformat(game['start'].replace('Z', '+00:00')).astimezone(EASTERN).date()
         days.setdefault(date, []).append(game)
-    board = ''.join(f'<section class="section ahl-day"><h3 class="ahl-date">{day(listed[0]["start"])}</h3>{"".join(map(game_html, listed))}</section>'
+    board = ''.join(f'<section class="section ahl-day"><h3 class="ahl-date">{day(listed[0]["start"])}</h3><div class="ahl-games">{"".join(map(game_html, listed))}</div></section>'
                     for _, listed in sorted(days.items()))
     board = board or '<div class="empty">No upcoming AHL games are listed right now.</div>'
     html = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(TITLE)}</title>
 {metadata(PAGE, TITLE, DESCRIPTION)}
 <link rel="stylesheet" href="/assets/site.css"><link rel="icon" href="/assets/logo.svg"><style>{STYLE}</style></head><body><a class="skip-link" href="#main">Skip to content</a><div id="nav-root"></div><script src="/nav.js?v=53"></script>
 <main class="wrap" id="main"><p class="eyebrow">American Hockey League</p><h1>AHL odds</h1>
-<p class="lead">Find the best price on tonight’s AHL games, and see which US prices look better than they should.</p>
-<p>We compare the US sportsbooks in our feed with Pinnacle, a sportsbook known for accurate odds. When a US book pays noticeably more than Pinnacle’s odds justify, we list it first and explain why. Below that is every game with every price; ★ marks the best US price.</p>
+<p>We compare US sportsbooks with Pinnacle, a book known for accurate odds, and list the US prices that pay more than they should. Every game’s best prices are below.</p>
 {status_html(state)}
 {picks_html(state['games'])}
-<section class="section" id="all-games"><h2>All games and prices</h2>{FILTERS if state['games'] else ''}{board}</section>
+<section class="section" id="all-games"><h2>All games and prices</h2>{TERMS + FILTERS if state['games'] else ''}{board}</section>
 {movement_html(ledger or {})}
 <section class="help section"><h2>How to read this page</h2>
 <p><strong>No picks or model.</strong> We have no AHL model, so nothing here predicts a winner. AHL games are not part of Today’s Picks.</p>

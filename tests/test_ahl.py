@@ -84,7 +84,7 @@ class PriceTests(unittest.TestCase):
         q = board(('Pinnacle', [ml(200, -230)]), ('A', [ml(190, -230)]))
         self.assertEqual(q['A']['best'], [], 'one US book still has nothing to compare')
         html = site.render(refresh.snapshot([event([('Pinnacle', [ml(200, -230)]), ('A', [ml(190, -230)])])], NOW))
-        self.assertIn('One US book only, nothing to compare, plus Pinnacle', html)
+        self.assertIn('One US book only, nothing to compare', html)
         self.assertLessEqual(len(refresh.BOOKS), 10)
 
     def test_price_flags_need_pinnacle_at_the_same_line_and_time(self):
@@ -109,6 +109,29 @@ class PriceTests(unittest.TestCase):
         plain = site.render(refresh.snapshot([event([('Pinnacle', [ml(105, -115)]), ('A', [ml(100, -130)])])], NOW))
         self.assertIn('id="ahl-none">No US price beats Pinnacle', plain)
         self.assertNotIn(' data-flagged>', plain)
+
+    def test_plain_words_for_payouts_and_outcomes(self):
+        self.assertEqual(['$10 wins $19.50', '$10 wins $10', '$10 wins $6.67'], [site.payout(p) for p in (195, 100, -150)])
+        game = {'away': 'Away', 'home': 'Home'}
+        says = lambda market, side, line: site.outcome(game, {'market': market, 'side': side, 'line': line})
+        self.assertEqual('Home win the game', says('h2h', 'b', None))
+        self.assertEqual('Away win by 2 or more goals', says('spreads', 'a', -1.5))
+        self.assertEqual('Home win, or lose by only 1 goal', says('spreads', 'b', -1.5))
+        self.assertEqual('Home win by 2 or more goals', says('spreads', 'b', 1.5))
+        self.assertEqual('the teams combine for 6 or more goals', says('totals', 'a', 5.5))
+        self.assertEqual('the teams combine for 5 or fewer goals', says('totals', 'b', 5.5))
+        self.assertEqual('the teams combine for 7 or more goals (exactly 6 returns your bet)', says('totals', 'a', 6))
+
+    def test_card_shows_the_best_us_price_at_the_usual_line(self):
+        quote = lambda label, line, a, b, **more: {'market': 'totals', 'label': label, 'line': line, 'a': a, 'b': b, 'suspect': False, **more}
+        quotes = [quote('A', 5.5, -120, 100), quote('B', 5.5, -110, -110), quote('C', 6.5, 150, -180),
+                  quote('Pinnacle', 5.5, 200, 200, reference=True), quote('D', 5.5, 400, 400, suspect=True)]
+        usual, several = site.main_line(quotes, 'totals')
+        self.assertEqual(['A', 'B'], [q['label'] for q in usual])
+        self.assertTrue(several)
+        self.assertEqual('<td>Over 5.5 <strong>-110</strong><small>B</small></td>', site.best_offer(usual, 'a'))
+        self.assertEqual('<td>Under 5.5 <strong>+100</strong><small>A</small></td>', site.best_offer(usual, 'b'))
+        self.assertEqual(([], False), site.main_line(quotes, 'h2h'))
 
     def test_incomplete_or_stale_markets_are_dropped(self):
         lone = dict(key='h2h', outcomes=[dict(name='Charlotte', price=-150)])
