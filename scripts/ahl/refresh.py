@@ -26,7 +26,12 @@ from odds_budget import OPTIONAL, CreditBudget, CreditFloorReached, estimate_cos
 UTC = timezone.utc
 SPORT = 'icehockey_ahl'
 MARKETS = ('h2h', 'spreads', 'totals')
-REGIONS = 'us,us2'
+# Ten named books bill as one region: 3 credits for three markets. The last four posted no AHL
+# prices through January 1, 2027; they are listed so they appear if that changes. Keep in step
+# with supabase/functions/ahl-closes/handler.mjs.
+REFERENCE = 'pinnacle'   # sharp reference; not a US book, so never counted or marked best
+BOOKS = ('espnbet', 'ballybet', 'betparx', 'betrivers', 'betwhale', REFERENCE,
+         'draftkings', 'fanduel', 'betmgm', 'williamhill_us')
 REUSE = timedelta(hours=3)
 QUOTE_MAX = timedelta(hours=24)
 # Implied-probability distance from the other books that marks a probable data error. The
@@ -114,7 +119,7 @@ def quotes(event, now):
                     continue
                 if other != (line if kind == 'totals' else -line):
                     continue
-            found.append(dict(book=book['key'], label=book['title'], market=kind, line=line,
+            found.append(dict(book=book['key'], label=book['title'], reference=book['key'] == REFERENCE, market=kind, line=line,
                               a=int(a['price']), b=int(b['price']), quoted_at=iso(updated)))
     return found
 
@@ -124,7 +129,8 @@ def compare(rows):
 
     A quote is suspect when either side is more than OUTLIER from the middle of the books
     posting that line. Using both middle values of an even count means that when books split
-    evenly, neither half is trusted. One book alone cannot be checked, so it gets no 'best'."""
+    evenly, neither half is trusted. One book alone cannot be checked, so it gets no 'best'.
+    The reference book helps judge the others but is never best."""
     groups = {}
     for row in rows:
         row.update(suspect=False, best=[])
@@ -136,7 +142,7 @@ def compare(rows):
             for row, chance in zip(group, chances):
                 if max(abs(chance - low), abs(chance - high)) > OUTLIER:
                     row['suspect'] = True
-        usable = [r for r in group if not r['suspect']]
+        usable = [r for r in group if not r['suspect'] and not r.get('reference')]
         if len(usable) < 2:
             continue
         for side in 'ab':
@@ -173,7 +179,7 @@ def refresh(client, now):
     """The free event list first: no upcoming games means no paid request."""
     upcoming = [e for e in client.get('events', dateFormat='iso')
                 if (timestamp(e.get('commence_time')) or now) > now]
-    payload = client.get('odds', regions=REGIONS, markets=','.join(MARKETS), oddsFormat='american') if upcoming else []
+    payload = client.get('odds', bookmakers=','.join(BOOKS), markets=','.join(MARKETS), oddsFormat='american') if upcoming else []
     return snapshot(payload, now), payload
 
 

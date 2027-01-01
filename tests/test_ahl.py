@@ -51,7 +51,7 @@ class Session:
     def get(self, url, params, timeout):
         kind = url.rsplit('/', 1)[1]
         self.calls.append((kind, params))
-        return Response(self.replies[kind], 6 if kind == 'odds' else 0)
+        return Response(self.replies[kind], 3 if kind == 'odds' else 0)
 
 
 class PriceTests(unittest.TestCase):
@@ -78,6 +78,15 @@ class PriceTests(unittest.TestCase):
         self.assertEqual((q['A']['best'], q['A']['suspect']), ([], False))
         self.assertEqual((q['B']['best'], q['C']['best']), (['b'], ['a']))
 
+    def test_pinnacle_is_a_reference_and_never_best(self):
+        q = board(('Pinnacle', [ml(200, -210)]), ('A', [ml(190, -230)]), ('B', [ml(185, -225)]))
+        self.assertEqual((q['Pinnacle']['best'], q['A']['best'], q['B']['best']), ([], ['a'], ['b']))
+        q = board(('Pinnacle', [ml(200, -230)]), ('A', [ml(190, -230)]))
+        self.assertEqual(q['A']['best'], [], 'one US book still has nothing to compare')
+        html = site.render(refresh.snapshot([event([('Pinnacle', [ml(200, -230)]), ('A', [ml(190, -230)])])], NOW))
+        self.assertIn('One US book only, nothing to compare, plus Pinnacle', html)
+        self.assertLessEqual(len(refresh.BOOKS), 10)
+
     def test_incomplete_or_stale_markets_are_dropped(self):
         lone = dict(key='h2h', outcomes=[dict(name='Charlotte', price=-150)])
         mismatched = dict(key='spreads', outcomes=[dict(name='Springfield', price=100, point=1.5), dict(name='Charlotte', price=-120, point=1.5)])
@@ -103,7 +112,7 @@ class SpendingTests(unittest.TestCase):
         client, session = self.client(games, games)
         state, _ = refresh.refresh(client, NOW)
         self.assertEqual([k for k, _ in session.calls], ['events', 'odds'])
-        self.assertEqual((state['status'], client.budget.spent), ('ready', 6))
+        self.assertEqual((state['status'], client.budget.spent), ('ready', 3))
         client, session = self.client([], [])
         self.assertEqual(refresh.refresh(client, NOW)[0]['status'], 'waiting_for_markets')
         self.assertEqual([k for k, _ in session.calls], ['events'])
@@ -182,6 +191,18 @@ class OpeningClosingTests(unittest.TestCase):
         self.assertAlmostEqual(home, (1 - round(fair, 4)) * (1 + 100 / 140) - 1)
         self.assertIn('Opening vs. closing', site.render(refresh.snapshot([], NOW), ledger))
         self.assertIn('+120', site.movement_html(ledger))
+
+    def test_pinnacle_open_and_close_stay_separate_from_us_books(self):
+        ledger, pin = {}, lambda a, b, at: dict(key='pinnacle', title='Pinnacle', last_update=refresh.iso(at), markets=[ml(a, b)])
+        for add, at, us, sharp in ((lines.add_openings, NOW, (120, -140), (125, -135)), (lines.add_close, self.CLOSE, (110, -130), (105, -115))):
+            made = self.priced(*us, at)
+            made['bookmakers'].append(pin(*sharp, at))
+            add(ledger, made, at)
+        game = ledger['e1']
+        self.assertEqual((game['open']['h2h']['books'], game['open']['h2h']['best']), (2, [120, -140]))
+        self.assertNotEqual(game['close']['h2h']['fair'], game['close_pinnacle']['h2h']['fair'])
+        self.assertAlmostEqual(lines.value(game, 'h2h', 'close_pinnacle')[0], game['close_pinnacle']['h2h']['fair'] * 2.2 - 1)
+        self.assertIn('Pinnacle’s home win chance', site.movement_html(ledger))
 
     def test_a_moved_total_has_no_value(self):
         ledger = {}
