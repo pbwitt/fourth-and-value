@@ -1,4 +1,4 @@
-// docs/nav.js (v=52) — site navigation and chart sharing
+// docs/nav.js (v=53) — site navigation and chart sharing
 (function () {
   // --- Find script & compute base (works locally and deployed) ---
   const scriptEl =
@@ -211,6 +211,7 @@
         { href: `${base}/nhl/arbitrage.html`, label: 'Arbitrage' },
         { href: `${base}/markets/?sport=nhl`, label: 'Market Analytics' },
         { href: `${base}/nhl/methods.html`, label: 'NHL Methods' },
+        { href: `${base}/ahl/`, label: 'AHL Odds' },
       ]
     },
     {

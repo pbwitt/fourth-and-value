@@ -6,7 +6,7 @@ own sake. The owner's rules:
 
 - Core jobs, the NFL, NHL and MLB refreshes the morning card is built from and, from
   October 17, 2026, the NBA refresh, may spend the balance down to zero.
-- Optional jobs (the Pinnacle snapshot, editorial prices) must leave a
+- Optional jobs (the Pinnacle snapshot, editorial prices, the AHL odds page) must leave a
   reserve for the core refreshes until the reset: ``CORE_DAILY`` credits for each day
   left, shrinking to zero at the reset. Unknown jobs are optional.
 - No single run may spend more than 2,000 credits without the owner's approval.

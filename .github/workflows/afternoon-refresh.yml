@@ -46,6 +46,20 @@ jobs:
     if: needs.gate.outputs.mlb == 'true'
     uses: ./.github/workflows/mlb-daily.yml
     secrets: inherit
+  # Price comparison page only. Dispatched as its own run, so it cannot fail or delay the edition.
+  ahl:
+    needs: [gate, nhl]
+    if: always() && !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.nhl == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start the AHL odds update after the NHL refresh
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run ahl-daily.yml --ref main
   # After both refreshes: new picks from the 4:30 p.m. prices and a price check of the
   # morning picks. It runs even when a sport's refresh was skipped as already done.
   edition:
