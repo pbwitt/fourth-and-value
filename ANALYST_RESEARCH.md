@@ -373,8 +373,9 @@ integration into the coordinated sports refresh remains future work.
 request (owner's decision, January 1, 2027). Ten named books bill as one region, so the cost
 is unchanged; an eleventh doubles it. Bally Bet and theScore Bet replaced BetUS, LowVig,
 MyBookie and Circa. Game lines, Live Odds and prop closing prices still request `regions=us`.
-In the NHL the two new books are `pending` in `config/nhl_settlement.json` until their hockey
-rules are read: shown, but not pooled and not eligible as picks.
+In the NHL the two new books' player props are `assumed` standard in
+`config/nhl_settlement.json` (owner's decision, January 1, 2027): pooled and eligible as
+picks, and labeled as assumed. Replace with a source once their hockey rules are read.
 
 ### AHL bets and the owner email
 
