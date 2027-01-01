@@ -4,9 +4,17 @@ export const SPORTS = {
   NFL: 'americanfootball_nfl',
   NCAAF: 'americanfootball_ncaaf',
   NHL: 'icehockey_nhl',
+  AHL: 'icehockey_ahl',
   MLB: 'baseball_mlb',
   NBA: 'basketball_nba',
   WNBA: 'basketball_wnba',
+};
+
+// Sports whose books are mostly outside the 'us' region: name them instead (ten bill as one
+// region). Same list as BOOKS in scripts/ahl/refresh.py.
+export const NAMED_BOOKS = {
+  icehockey_ahl: ['espnbet', 'ballybet', 'betparx', 'betrivers', 'betwhale', 'pinnacle',
+    'draftkings', 'fanduel', 'betmgm', 'williamhill_us'],
 };
 
 // Tracker market_type -> Odds API market key and how its outcomes are shaped.
@@ -85,8 +93,15 @@ MARKETS.NBA = {
   stocks: P('player_blocks_steals'),
   blocks_steals: P('player_blocks_steals'),
 };
+MARKETS.AHL = { ...GAME };
 MARKETS.WNBA = MARKETS.NBA;
 MARKETS.NCAAF = MARKETS.NFL;
+// The bet tracker saves the Odds API market key itself for some props (every NBA
+// prop: player_points, player_rebounds_assists, ...), so each league also accepts
+// the keys it maps to. A short label that already exists keeps its own entry.
+for (const markets of new Set(Object.values(MARKETS))) {
+  for (const spec of Object.values({ ...markets })) if (!(spec.key in markets)) markets[spec.key] = spec;
+}
 
 export function specFor(bet) {
   const league = String(bet.league || '').toUpperCase();
@@ -111,7 +126,8 @@ export function norm(s) {
 
 const BOOKS = { caesars: 'williamhill_us', williamhill: 'williamhill_us', betonline: 'betonlineag',
   mgm: 'betmgm', dk: 'draftkings', fd: 'fanduel', espn: 'espnbet', espn_bet: 'espnbet',
-  hardrock: 'hardrockbet', hard_rock: 'hardrockbet' };
+  hardrock: 'hardrockbet', hard_rock: 'hardrockbet', hard_rock_bet: 'hardrockbet',
+  bally: 'ballybet', bally_bet: 'ballybet', bally_bets: 'ballybet', ballybets: 'ballybet', thescore: 'espnbet', thescore_bet: 'espnbet' };
 export function bookKey(book) {
   const k = String(book ?? '').toLowerCase().trim().replace(/[\s-]+/g, '_');
   return BOOKS[k] || k;

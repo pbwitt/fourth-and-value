@@ -92,6 +92,7 @@ async function backfillTeams({ bets, fetchJSON, proxy }) {
   const results = [], boards = new Map(), boxes = new Map();
   for (const bet of bets) {
     const date = String(bet.game_date || '');
+    if (feeds.UNGRADED.includes(bet.league)) { results.push({ bet, skip: 'no results source' }); continue; }
     if (!feeds.LEAGUES.includes(bet.league)) { results.push({ bet, skip: 'league not supported' }); continue; }
     if (!date || !bet.player) { results.push({ bet, skip: 'no player or date' }); continue; }
     const dayKey = `${bet.league}|${date}`;
@@ -118,6 +119,7 @@ async function gradeAll({ bets, fetchJSON, proxy, now }) {
 
   for (const bet of bets) {
     const date = String(bet.game_date || '');
+    if (feeds.UNGRADED.includes(bet.league)) { results.push({ bet, skip: 'no results source' }); continue; }
     if (!feeds.LEAGUES.includes(bet.league)) { results.push({ bet, skip: 'league not supported' }); continue; }
     if (!date || date > today) { results.push({ bet, skip: 'not played yet' }); continue; }
     if (date < oldest) { results.push({ bet, skip: 'older than lookback' }); continue; }
@@ -224,7 +226,7 @@ async function main() {
   for (const [k, n] of Object.entries(tally).sort()) console.log(`  ${k}: ${n}`);
   if (!dryRun) console.log(`Settled ${written}${raced ? `; ${raced} changed elsewhere first` : ''}.`);
   const unavailable = results.filter(r => r.skip === 'feed unavailable').length;
-  if (unavailable && unavailable === results.filter(r => !['league not supported', 'not played yet', 'older than lookback'].includes(r.skip)).length) {
+  if (unavailable && unavailable === results.filter(r => !['league not supported', 'no results source', 'not played yet', 'older than lookback'].includes(r.skip)).length) {
     throw new Error('Every feed request failed; nothing could be graded.');
   }
 }

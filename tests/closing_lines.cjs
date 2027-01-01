@@ -155,6 +155,33 @@ const near = (a, b, msg) => assert(Math.abs(a - b) < 1e-9, `${msg}: ${a} vs ${b}
     assert.match((await post({})).stopped, /per-run cap is 2000/);
     assert.equal(calls.odds, 1);
   }
+  // AHL bets close too, from named books: 'us' alone leaves out Bally Bet, betPARX and theScore Bet.
+  {
+    const C = await load('clv.mjs'), calls = [], patches = [];
+    for (const name of ['Bally Bet', 'Bally Bets', 'ballybet']) assert.equal(C.bookKey(name), 'ballybet');
+    assert.equal(C.specFor({ league: 'AHL', market_type: 'h2h' }).sport, 'icehockey_ahl');
+    assert(C.specFor({ league: 'AHL', market_type: 'goals', player: 'X', line: 0.5 }).error, 'the AHL has no props');
+    assert.equal(C.specFor({ league: 'NBA', market_type: 'player_points', player: 'X', line: 20.5 }).key, 'player_points');
+    const t = Date.parse('2027-01-01T23:57:00Z');
+    const bet = { id: 'b', league: 'AHL', market_type: 'spreads', side: 'Away', line: -1.5, book: 'ballybet', game_date: '2027-01-01',
+      team_home: 'Home', team_away: 'Away', event_id: 'e', commence_time: '2027-01-02T00:00:00Z' };
+    const json = (body, headers) => new Response(JSON.stringify(body), { status: 200, headers });
+    const handle = H.createHandler({ now: () => t, fetchImpl: async (url, init = {}) => {
+      if (url.includes('closing_lines_secret_ok')) return json(true);
+      if (url.includes('/rest/v1/bets?select')) return json([bet]);
+      if (url.includes('/rest/v1/pick_closes?select')) return json([]);
+      if (init.method === 'PATCH') { patches.push(JSON.parse(init.body)); return new Response('', { status: 200 }); }
+      if (url.includes('odds_snapshots')) return new Response('', { status: 201 });
+      calls.push(new URL(url));
+      return json({ id: 'e', bookmakers: [{ key: 'ballybet', markets: [{ key: 'spreads', outcomes: [
+        { name: 'Away', point: -1.5, price: 190 }, { name: 'Home', point: 1.5, price: -250 }] }] }] }, { 'x-requests-last': '1', 'x-requests-remaining': '9000' });
+    }, env: name => ({ SUPABASE_URL: 'https://db.example', SUPABASE_SERVICE_ROLE_KEY: 's', ODDS_API_KEY: 'k' })[name] });
+    await handle(new Request('https://fn.example', { method: 'POST', headers: { 'x-closing-secret': 'x' }, body: '{}' }));
+    assert.equal(calls.length, 1);
+    assert(calls[0].searchParams.get('bookmakers').split(',').includes('ballybet') && !calls[0].searchParams.has('regions'));
+    assert.equal(patches[0].clv_status, 'captured'); assert.equal(patches[0].closing_odds, 190);
+  }
+
   // Unauthorized callers never reach the odds service.
   {
     const handle = H.createHandler({ fetchImpl: async url => {

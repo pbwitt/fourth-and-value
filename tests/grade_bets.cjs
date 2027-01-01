@@ -72,6 +72,7 @@ const bet=o=>({id:'x',league:'NHL',game_date:'2026-09-29',team_home:'Toronto Map
   [r]=await gradeAll({bets:[bet({game_date:'2026-10-05'})],...source(),now:later});assert.equal(r.skip,'not played yet');
   [r]=await gradeAll({bets:[bet({game_date:'2026-09-01'})],...source(),now:later});assert.equal(r.skip,'older than lookback');
   [r]=await gradeAll({bets:[bet({league:'CFB'})],...source(),now:later});assert.equal(r.skip,'league not supported');
+  [r]=await gradeAll({bets:[bet({league:'AHL'})],fetchJSON:()=>assert.fail('AHL has no results feed'),proxy:()=>assert.fail(),now:later});assert.equal(r.skip,'no results source');
   const ppd=source();ppd.proxy=async()=>({games:[nhlGame('FUT',{gameScheduleState:'PPD'})]});
   [r]=await gradeAll({bets:[bet()],...ppd,now:later});assert.equal(r.skip,'postponed');
   assert.equal(gradeBet(bet(),null,null,later).skip,'game not found');

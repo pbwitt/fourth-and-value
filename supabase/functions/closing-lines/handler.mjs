@@ -24,7 +24,7 @@
 // and minimum 2000, the owner's floor for the shared Odds API balance; the variable
 // can only raise it), or when one run would spend more than RUN_CAP credits.
 
-import { specFor, matchEvent, closeForBet, etDate } from './clv.mjs';
+import { specFor, matchEvent, closeForBet, etDate, NAMED_BOOKS } from './clv.mjs';
 
 const ODDS = 'https://api.the-odds-api.com/v4';
 const WINDOW_MS = 6 * 60e3;
@@ -160,7 +160,7 @@ export function createHandler({ fetchImpl = fetch, now = () => Date.now(), env =
     async function capture(sport, eventId, group, snapshotDate) {
       const path = snapshotDate ? `historical/sports/${sport}/events/${eventId}/odds`
         : `sports/${sport}/events/${eventId}/odds`;
-      const params = { regions: 'us', oddsFormat: 'american', dateFormat: 'iso',
+      const params = { ...(NAMED_BOOKS[sport] ? { bookmakers: NAMED_BOOKS[sport].join(',') } : { regions: 'us' }), oddsFormat: 'american', dateFormat: 'iso',
         ...(snapshotDate ? { date: snapshotDate } : {}) };
       const all = [...new Set(group.map(x => x.spec.key))];
       // One request for every market; if the service rejects the set, retry each

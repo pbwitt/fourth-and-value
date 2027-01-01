@@ -1,6 +1,7 @@
 """The public AHL odds page, built from docs/ahl/data/latest.json."""
+import json
 import math
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
 
@@ -38,6 +39,16 @@ function apply(){var q=team.value.trim().toLowerCase(),n=0;games.forEach(functio
 all('.ahl-day').forEach(function(d){d.hidden=!d.querySelector('.ahl-game:not([hidden])')});all('[data-show]').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.show===show)});
 count.textContent=n?'Showing '+n+' of '+games.length+' games':'No games match. Try All games or clear the team box.'}
 bar.addEventListener('click',function(e){var b=e.target.closest('[data-show]');if(b){show=b.dataset.show;apply()}});team.addEventListener('input',function(){if(team.value.trim())show='all';apply()});apply()})();'''
+
+# Track bet on a standout price, and the daily email's "I placed this" link
+# (scripts/morning_email.py), which carries the offer because this page's prices move on.
+TRACK_SCRIPT = '''(function(){var T=window.FVOfferTracker;if(!T)return;
+document.addEventListener('click',function(e){var b=e.target.closest('[data-ticket]');if(b)T.open(JSON.parse(b.dataset.ticket))});
+var q=new URLSearchParams(location.search);if(!q.has('bet'))return;history.replaceState(null,'',location.pathname+location.hash);
+fetch('/ahl/data/schedule.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
+var g=(d.games||[]).find(function(x){return x.id===q.get('bet')}),m={h2h:'moneyline',spreads:'puck line',totals:'total goals'}[q.get('market')],s=q.get('side'),price=Number(q.get('price')),line=q.has('line')?Number(q.get('line')):null;
+if(!g||!m||!q.get('book')||!Number.isInteger(price)||Math.abs(price)<100||(q.get('market')==='totals'?['over','under']:[g.away,g.home]).indexOf(s)<0||(q.get('market')!=='h2h'&&!Number.isFinite(line)))return;
+T.open({sport:'AHL',event_id:g.id,commence_time:g.start,game:g.away+' @ '+g.home,home_team:g.home,away_team:g.away,player:null,market:q.get('market'),market_label:m,side:s,line:line,book:q.get('book'),book_label:q.get('book_label')||q.get('book'),price:price,quoted_at:q.get('quoted')||null,settlement_scope:'Check the sportsbook’s overtime and shootout rules.'})}).catch(function(){})})();'''
 
 
 def american(price):
@@ -170,6 +181,35 @@ def reason(game, flag):
             + (f'Other US books: {rest}.' if rest else 'No other US book posts this line, so double-check it.'))
 
 
+def side_name(game, flag):
+    if flag['market'] == 'totals':
+        return 'over' if flag['side'] == 'a' else 'under'
+    return game['away'] if flag['side'] == 'a' else game['home']
+
+
+def side_line(flag):
+    """The line from the bettor's side: a spread's saved line is the away team's."""
+    if flag['line'] is None:
+        return None
+    return -flag['line'] if flag['market'] == 'spreads' and flag['side'] == 'b' else flag['line']
+
+
+def ticket(game, flag):
+    """The offer as docs/assets/offer-tracker.js expects it."""
+    return dict(sport='AHL', event_id=game['id'], commence_time=game['start'], game=f"{game['away']} @ {game['home']}",
+                home_team=game['home'], away_team=game['away'], player=None, market=flag['market'], market_label=MARKET[flag['market']],
+                side=side_name(game, flag), line=side_line(flag), book=flag['book'], book_label=flag['label'], price=flag['price'],
+                quoted_at=flag['quoted_at'], settlement_scope='Check the sportsbook’s overtime and shootout rules.')
+
+
+def schedule(ledger, now):
+    """Game dates and teams for Bet Tracker's AHL form: the last two weeks and everything ahead."""
+    oldest = (now - timedelta(days=15)).isoformat()
+    return dict(generated_at=now.isoformat(), games=sorted(
+        (dict(id=key, start=g['start'], away=g['away'], home=g['home']) for key, g in ledger.items() if g['start'] >= oldest),
+        key=lambda g: (g['start'], g['away'])))
+
+
 def picks_html(games):
     """Every flagged price in one ranked list: what it is, where, and why."""
     found = sorted(((game, flag) for game in games for flag in flags(game['quotes'])), key=lambda x: -x[1]['ev'])
@@ -181,7 +221,8 @@ def picks_html(games):
         f'<p class="meta">{escape(game["away"])} at {escape(game["home"])} · {MARKET[flag["market"]]} · {eastern_time(game["start"], "%a, %b %-d, %-I:%M %p %Z")}</p>'
         f'<p><strong>{payout(flag["price"])}</strong> if {outcome(game, flag)}.</p>'
         f'<p><strong>Why it stands out:</strong> {reason(game, flag)}</p>'
-        f'<p><strong>Estimated value: {100 * flag["ev"]:+.1f}%</strong>, or about {1000 * flag["ev"]:.0f} cents for every $10 bet, if Pinnacle is right.</p></li>' for game, flag in found)
+        f'<p><strong>Estimated value: {100 * flag["ev"]:+.1f}%</strong>, or about {1000 * flag["ev"]:.0f} cents for every $10 bet, if Pinnacle is right.</p>'
+        f'<div class="actions fv-track-actions"><button type="button" data-ticket="{escape(json.dumps(ticket(game, flag), ensure_ascii=False))}">Track bet</button></div></li>' for game, flag in found)
     return top + (f'<ul class="ahl-looks">{cards}</ul>' if found else '') + empty.format(' hidden' if found else '')
 
 
@@ -224,7 +265,8 @@ def game_html(game):
             '<tr><th rowspan="2" scope="col">Book</th><th colspan="2" scope="colgroup">Moneyline</th><th colspan="2" scope="colgroup">Puck line</th>'
             '<th colspan="2" scope="colgroup">Total goals</th><th rowspan="2" scope="col">Quoted</th></tr>'
             '<tr><th scope="col">Away</th><th scope="col">Home</th><th scope="col">Away</th><th scope="col">Home</th>'
-            f'<th scope="col">Over</th><th scope="col">Under</th></tr></thead><tbody>{rows}</tbody></table></div></details></article>')
+            f'<th scope="col">Over</th><th scope="col">Under</th></tr></thead><tbody>{rows}</tbody></table></div></details>'
+            f'<p class="fv-tracker-only"><a href="/tracking/?league=AHL&amp;date={eastern_time(game["start"], "%Y-%m-%d")}&amp;game={escape(game["id"])}">Track a bet on this game</a></p></article>')
 
 
 def status_html(state):
@@ -290,7 +332,7 @@ def render(state, ledger=None):
     board = board or '<div class="empty">No upcoming AHL games are listed right now.</div>'
     html = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(TITLE)}</title>
 {metadata(PAGE, TITLE, DESCRIPTION)}
-<link rel="stylesheet" href="/assets/site.css"><link rel="icon" href="/assets/logo.svg"><style>{STYLE}</style></head><body><a class="skip-link" href="#main">Skip to content</a><div id="nav-root"></div><script src="/nav.js?v=54"></script>
+<link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/offer-tracker.css?v=1"><link rel="icon" href="/assets/logo.svg"><style>{STYLE}</style></head><body><a class="skip-link" href="#main">Skip to content</a><div id="nav-root"></div><script src="/nav.js?v=54"></script>
 <main class="wrap" id="main"><p class="eyebrow">American Hockey League</p><h1>AHL odds</h1>
 <p>We compare US sportsbooks with Pinnacle, a book known for accurate odds, and list the US prices that pay more than they should. Every game’s best prices are below.</p>
 {status_html(state)}
@@ -306,7 +348,7 @@ def render(state, ledger=None):
 <p><strong>“Check with book”</strong> means a price is more than 15 percentage points of implied probability from the other books at that line. It may be a feed error, such as a live price attached to a rematch, so it is never marked as best.</p>
 <p><strong>Small markets.</strong> AHL betting limits can be low and prices can move quickly. Confirm the game date, line and overtime rules at the sportsbook.</p>
 <p>Related: <a href="/nhl/totals/">NHL game lines</a> · <a href="/nhl/">NHL overview</a> · <a href="/research/daily-process.html">When our data refreshes</a></p></section>
-<footer>Fourth &amp; Value · <a href="/terms.html">Terms &amp; privacy</a></footer></main><script>{SCRIPT}</script></body></html>
+<footer>Fourth &amp; Value · <a href="/terms.html">Terms &amp; privacy</a></footer></main><script src="/assets/offer-tracker.js?v=4"></script><script>{SCRIPT}{TRACK_SCRIPT}</script></body></html>
 '''
     return apply(html, 'ahl/index.html')
 
@@ -314,3 +356,6 @@ def render(state, ledger=None):
 def build(state, ledger=None):
     PAGE.parent.mkdir(parents=True, exist_ok=True)
     PAGE.write_text(render(state, ledger))
+    data = PAGE.parent / 'data'
+    data.mkdir(exist_ok=True)
+    (data / 'schedule.json').write_text(json.dumps(schedule(ledger or {}, datetime.now(timezone.utc)), separators=(',', ':')) + '\n')

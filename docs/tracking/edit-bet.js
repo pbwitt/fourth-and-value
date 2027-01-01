@@ -183,7 +183,7 @@
         if (saving) return;
         original = { ...bet }; opener = button; reset = false;
         $('form').reset(); $('details').open = false; $('feedback').textContent = '';
-        const leagues = [...new Set([bet.league, 'NFL', 'NHL', 'MLB', 'NBA'].filter(Boolean))];
+        const leagues = [...new Set([bet.league, 'NFL', 'NHL', 'MLB', 'NBA', 'AHL'].filter(Boolean))];
         $('league').replaceChildren(...leagues.map(key => option(key, key)));
         $('league').value = bet.league;
         markets(bet.market_type);

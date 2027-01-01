@@ -18,7 +18,7 @@
   const SETTLE_AFTER_HOURS = 4, LOOKBACK_DAYS = 14;
 
   const YES_NO = new Set(['anytime_td', 'first_td', 'last_td']);
-  const TOTAL = { NHL: 'Total goals', MLB: 'Total runs', NFL: 'Total points', NBA: 'Total points' };
+  const TOTAL = { NHL: 'Total goals', AHL: 'Total goals', MLB: 'Total runs', NFL: 'Total points', NBA: 'Total points' };
   const LABELS = {
     h2h: 'Moneyline', spreads: 'Spread',
     player_shots_on_goal: 'Shots on goal', batter_rbis: 'RBIs', batter_hits_runs_rbis: 'Hits + runs + RBIs',
@@ -67,7 +67,8 @@
   const BOOKS = {
     betmgm: 'BetMGM', betonlineag: 'BetOnline.ag', betrivers: 'BetRivers', betus: 'BetUS', bovada: 'Bovada',
     draftkings: 'DraftKings', fanatics: 'Fanatics', fanduel: 'FanDuel', lowvig: 'LowVig.ag', mybookieag: 'MyBookie.ag',
-    williamhill_us: 'Caesars',
+    williamhill_us: 'Caesars', ballybet: 'Bally Bet', betparx: 'betPARX', espnbet: 'theScore Bet', hardrockbet: 'Hard Rock Bet',
+    fliff: 'Fliff', betwhale: 'Betwhale', rebet: 'ReBet', circasports: 'Circa Sports', betanysports: 'BetAnything',
   };
   const bookLabel = book => BOOKS[String(book ?? '').trim().toLowerCase()] || String(book ?? '');
 
@@ -115,6 +116,9 @@
   // (NFL's hand-graded markets keep their offer names, so market_type finds them.)
   function gradeCheck(bet, game, games, box, now = Date.now()) {
     const warn = text => ({ ok: false, text });
+    if (feeds.UNGRADED.includes(bet.league)) {
+      return warn(`${bet.league} results aren’t graded automatically. After the game, use Edit on this bet and choose the result; the payout is worked out for you.`);
+    }
     if (offers.manualGrade({ sport: bet.league, market: bet.market_type }) || !live.marketSpec(bet.league, bet.market_type)) {
       return warn('This market isn’t graded automatically, so the bet will stay pending.');
     }
@@ -262,7 +266,10 @@
       } finally { saving = false; $('save').disabled = false; }
     }
 
-    $('date').value = live.day(Date.now());
+    // "Track a bet on this game" (scripts/ahl/site.py) opens the form on that game.
+    const link = new URLSearchParams(location.search), wanted = link.get('game');
+    $('date').value = /^\d{4}-\d{2}-\d{2}$/.test(link.get('date') || '') ? link.get('date') : live.day(Date.now());
+    if ([...$('league').options].some(o => o.value === link.get('league'))) $('league').value = link.get('league');
     fillMarkets();
     $('league').addEventListener('change', () => { fillMarkets(); loadGames(); });
     $('date').addEventListener('change', loadGames);
@@ -270,7 +277,11 @@
     $('market').addEventListener('change', () => { fillSides(); loadPlayers(); });
     for (const id of ['side', 'line', 'player', 'book', 'odds', 'stake']) $(id).addEventListener('input', () => { $('feedback').textContent = ''; update(); });
     $('form').addEventListener('submit', save);
-    loadGames();
+    loadGames().then(() => {
+      if (!wanted || !games.some(g => g.id === wanted)) return;
+      $('game').value = wanted; fillSides(); update();
+      $('form').scrollIntoView({ block: 'start' });
+    });
   }
 
   global.FVManualBet = { ...api, mount };

@@ -640,7 +640,7 @@
       <!-- Add Bet Form (docs/tracking/manual-bet.js) -->
       <div class="add-bet-section">
         <h3 style="margin-bottom: 0.4rem; color: #4FC3F7;">Log New Bet</h3>
-        <p class="mb-intro">Pick the league, date and game; teams and markets fill in from the official schedule so the bet grades automatically.</p>
+        <p class="mb-intro">Pick the league, date and game; teams and markets fill in from the official schedule so the bet grades automatically. AHL is the exception: you enter the result.</p>
         <form id="mb-form" novalidate>
           <div class="form-grid">
             <div class="form-group">
@@ -650,6 +650,7 @@
                 <option value="NFL">NFL</option>
                 <option value="NHL">NHL</option>
                 <option value="NBA">NBA</option>
+                <option value="AHL">AHL</option>
               </select>
             </div>
             <div class="form-group">
@@ -682,7 +683,7 @@
               <input type="text" id="mb-book" list="mb-books" placeholder="e.g., DraftKings" />
               <datalist id="mb-books">
                 <option value="DraftKings"></option><option value="FanDuel"></option><option value="BetMGM"></option>
-                <option value="Caesars"></option><option value="ESPN BET"></option><option value="Fanatics"></option>
+                <option value="Caesars"></option><option value="theScore Bet"></option><option value="Bally Bet"></option><option value="betPARX"></option><option value="Fanatics"></option>
                 <option value="BetRivers"></option><option value="bet365"></option><option value="Hard Rock Bet"></option>
               </datalist>
             </div>
@@ -756,11 +757,11 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="bet-tracking.js?v=8"></script>
   <script src="performance.js?v=4"></script>
-  <script src="live-feeds.js?v=3"></script>
-  <script src="live-stats.js?v=10"></script>
-  <script src="../assets/offer-tracker.js?v=3"></script>
-  <script src="manual-bet.js?v=3"></script>
-  <script src="edit-bet.js?v=1"></script>
+  <script src="live-feeds.js?v=4"></script>
+  <script src="live-stats.js?v=11"></script>
+  <script src="../assets/offer-tracker.js?v=4"></script>
+  <script src="manual-bet.js?v=4"></script>
+  <script src="edit-bet.js?v=2"></script>
   <script src="../assets/player-context.js?v=9"></script>
   <script src="player-stats.js?v=3"></script>
   <script>
@@ -1312,7 +1313,7 @@
 
     function liveGameLine(g) {
       if (!g) return '';
-      const score=g.state==='pre'||g.state==='off'
+      const score=g.state==='pre'||g.state==='off'||g.state==='unscored'
         ? `${teamTag(g.away)} @ ${teamTag(g.home)}`
         : `${teamTag(g.away)} ${g.away.score??0} @ ${teamTag(g.home)} ${g.home.score??0}`;
       const when=g.state==='pre' ? new Date(g.start).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',timeZoneName:'short'}) : g.detail;
@@ -1331,7 +1332,7 @@
       const tone='tone-'+(v.tone||'none'), fig=liveFigure(v);
       const game=liveGameLine(v.game);
       if (!['live','final'].includes(v.status) || (!fig && !v.label)) {
-        const text=[v.status==='pre'||v.status==='off'?'':game, v.label].filter(Boolean).join(' · ');
+        const text=[['pre','off','unscored'].includes(v.status)?'':game, v.label].filter(Boolean).join(' · ');
         return text?`<div class="live-band compact ${tone}">${esc(text)}</div>`:'';
       }
       if (!fig && v.kind!=='game') return `<div class="live-band compact ${tone}">${esc([game,v.label].filter(Boolean).join(' · '))}</div>`;

@@ -16,7 +16,10 @@
 (function (global) {
 'use strict';
 
-const LEAGUES = ['NHL', 'MLB', 'NFL', 'NBA'];
+const LEAGUES = ['NHL', 'MLB', 'NFL', 'NBA', 'AHL'];
+// Schedule only: no results source we may use (the odds provider posts no AHL scores and the
+// league's terms bar automated use of its feed), so these bets are settled by hand.
+const UNGRADED = ['AHL'];
 
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const ordinal = n => n + ({ 1: 'st', 2: 'nd', 3: 'rd' }[n] || 'th');
@@ -216,11 +219,18 @@ function espnPlayers(summary) {
 
 // ---- Requests --------------------------------------------------------------
 
+// ---- AHL: our own schedule (docs/ahl/data/schedule.json, from scripts/ahl/site.py) --------
+const etDay = t => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+const ahlGame = g => ({ id: String(g.id), league: 'AHL', start: g.start, state: Date.parse(g.start) > Date.now() ? 'pre' : 'unscored',
+  detail: '', elapsed: null, home: team(g.home, '', '', null), away: team(g.away, '', '', null) });
+
 const compact = date => date.replaceAll('-', '');
 
 // Each plan lists the requests to make and how to assemble their JSON. A
 // request is either a direct URL or a body for the live-stats proxy.
 function scoreboardPlan(league, date) {
+  if (league === 'AHL') return { requests: [{ url: '/ahl/data/schedule.json' }],
+    build: ([d]) => (d.games || []).filter(g => etDay(g.start) === date).map(ahlGame) };
   if (league === 'NHL') return { requests: [{ proxy: { league, date } }], build: ([d]) => (d.games || []).map(nhlGame) };
   if (league === 'MLB') return { requests: [{ url: `${MLB}/schedule?sportId=1&date=${date}&hydrate=linescore,team` }],
     build: ([d]) => (d.dates || []).flatMap(x => x.games || []).map(mlbGame) };
@@ -229,6 +239,7 @@ function scoreboardPlan(league, date) {
 }
 
 function boxPlan(league, id) {
+  if (league === 'AHL') throw new Error('No AHL box scores');
   if (league === 'NHL') return { requests: [{ proxy: { league, game: id } }],
     build: ([d]) => ({ game: nhlGame(d), players: nhlPlayers(d) }) };
   if (league === 'MLB') return { requests: [{ url: `${MLB}/schedule?sportId=1&gamePk=${id}&hydrate=linescore,team` }, { url: `${MLB}/game/${id}/boxscore` }],
@@ -245,7 +256,7 @@ function boxPlan(league, id) {
     } };
 }
 
-const api = { LEAGUES, scoreboardPlan, boxPlan };
+const api = { LEAGUES, UNGRADED, scoreboardPlan, boxPlan };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else global.FVLiveFeeds = api;
 })(typeof window === 'undefined' ? globalThis : window);

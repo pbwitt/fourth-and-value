@@ -92,4 +92,16 @@ assert.equal(M.marketLabel('NHL','team_total'),'Team total','older keys still re
 assert.equal(M.marketLabel('MLB',null),'');
 assert.deepEqual(['williamhill_us','betmgm','DraftKings','Local Book',null].map(M.bookLabel),['Caesars','BetMGM','DraftKings','Local Book','']);
 
+// AHL: teams come from our own schedule, the ticket is accepted, and the reader settles it.
+{
+  const feeds=require('../docs/tracking/live-feeds.js'),{ticketData}=require('../docs/assets/offer-tracker.js');
+  const plan=feeds.scoreboardPlan('AHL','2027-01-01');
+  const [g,...rest]=plan.build([{games:[{id:'e1',start:'2027-01-02T00:00:00Z',away:'Calgary Wranglers',home:'Manitoba Moose'},{id:'e2',start:'2027-01-02T20:00:00Z',away:'A',home:'B'}]}]);
+  assert.equal(rest.length,0,'Eastern date');assert.equal(g.away.name,'Calgary Wranglers');
+  const t=ticketData({sport:'AHL',event_id:'e1',commence_time:g.start,game:'Calgary Wranglers @ Manitoba Moose',home_team:'Manitoba Moose',away_team:'Calgary Wranglers',player:null,market:'spreads',market_label:'puck line',side:'Calgary Wranglers',line:1.5,book:'ballybet',book_label:'Bally Bet',price:-150,quoted_at:'2027-01-01T15:00:00Z'},-150,10,Date.parse('2027-01-01T16:00:00Z'));
+  assert.equal(t.league,'AHL');assert.equal(t.book,'ballybet');assert.equal(t.line,1.5);
+  assert.equal(M.bookLabel('ballybet'),'Bally Bet');assert.equal(manualGrade({sport:'AHL',market:'h2h'}),true);
+  const check=M.gradeCheck({league:'AHL',game:g,market:'h2h'});assert.equal(check.ok,false);assert.match(check.text,/Edit/);
+}
+
 console.log('PASS: manual entry builds offer-identical tickets for every market, grades the SD/CHC total, and flags ungradeable bets.');
