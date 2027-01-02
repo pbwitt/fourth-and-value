@@ -164,6 +164,24 @@ class NHLRefreshTests(unittest.TestCase):
         state['rows'] = [dict(quoted_at=iso(NOW), commence_time='2025-12-30T10:00:00Z')]
         self.assertTrue(validate(state, NOW))
 
+    def test_published_feed_stores_histories_once_and_restores_exactly(self):
+        import json, tempfile
+        from nba.pipeline import save_json, unpack_player_contexts
+        from nhl.refresh import public_feed
+        history = dict(schema_version=1, games=[dict(day=d, shots=3) for d in range(40)])
+        rows = [dict(player='A', book=f'book{b}', side=s, player_context=dict(history, build=dict(side=s)))
+                for b in range(10) for s in ('Over', 'Under')] + [dict(market='totals', player_context=None)]
+        state = dict(status='ready', rows=rows)
+        original = copy.deepcopy(state)
+        published = public_feed(state)
+        self.assertEqual(state, original, 'pages are built from the full rows')
+        self.assertEqual(len(published['player_contexts']), 3)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'latest.json'
+            save_json(path, published, compact=True)
+            self.assertLess(path.stat().st_size*5, len(json.dumps(original, indent=2)))
+            self.assertEqual(unpack_player_contexts(json.loads(path.read_text())), original)
+
 
 if __name__ == '__main__':
     unittest.main()
