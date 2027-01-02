@@ -15,7 +15,7 @@ from scipy.stats import poisson
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from nba.pipeline import OddsClient as BaseOddsClient, CreditFloorError, FeedError, flatten as base_flatten, iso, normal_name, read_json, save_json, timestamp
+from nba.pipeline import OddsClient as BaseOddsClient, CreditFloorError, FeedError, flatten as base_flatten, iso, normal_name, pack_player_contexts, read_json, save_json, timestamp, unpack_player_contexts
 from odds_budget import PROP_BOOKS
 from nhl.v2.pricing import compare, settlement_basis
 from nhl.v2.data import history_day
@@ -270,6 +270,12 @@ def record_milestones(quotes, state, now):
         print(f'NHL milestone test skipped ({type(error).__name__})', file=sys.stderr)
 
 
+def public_feed(state):
+    """The feed as published: repeated player histories stored once and no indentation. A full
+    slate passed GitHub's 100 MB file limit (January 2, 2027). `state` keeps its full rows."""
+    return pack_player_contexts({**state, 'rows': [dict(r) for r in state.get('rows', [])]})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--offline', action='store_true', help='Build saved pages without network calls')
@@ -278,7 +284,7 @@ def main():
     load_dotenv(args.env_file)
     now = datetime.now(UTC)
     public = ROOT / 'docs/nhl/data/latest.json'
-    state = read_json(public, dict(status='not_checked', events=[], rows=[], last_success_at=None, season=season_for(now)))
+    state = unpack_player_contexts(read_json(public, dict(status='not_checked', events=[], rows=[], last_success_at=None, season=season_for(now))))
     code = 0
     if not args.offline:
         try:
@@ -302,7 +308,7 @@ def main():
             state.update(status='feed_error', error=message, checked_at=iso(now))
             print(message, file=sys.stderr)
             code = 1
-        save_json(public, state)
+        save_json(public, public_feed(state), compact=True)
     from nhl.site import build
     build(state, archive=not args.offline)
     print(f"NHL: {state['status']}; {len(state['events'])} regular-season games; {len(state['rows'])} saved quotes")
